@@ -1,0 +1,42 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+dist/
+build/
+.venv/
+venv/
+env/
+
+# IDE / OS / Agent scratch
+.idea/
+.vscode/
+.qodo/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Clinic runtime & backup data (never commit patient/clinic data)
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.jfcbak
+settings.json
+draft_prescription.json
+draft_consultation.json
+error_log.txt
+templates/
+prescriptions/
+pre_import_safety/
+backups/
+exports/
+logos/
+
+# Local artifacts
+*.png
+*.jpg
+*.jpeg
+!docs/**
