@@ -242,7 +242,7 @@ class PrescriptionPage(QWidget):
         self.active_patient_db_id: Optional[int] = None
         self.med_rows: List[MedicationRowWidget] = []
         self._setup_ui()
-        self.start_new_patient(confirm=False)
+        self.start_new_patient(confirm=False, discard_draft=False)
 
         self._draft_timer = QTimer(self)
         self._draft_timer.timeout.connect(self.save_draft)
@@ -559,7 +559,7 @@ class PrescriptionPage(QWidget):
         finally:
             session.close()
 
-    def start_new_patient(self, confirm: bool = False) -> None:
+    def start_new_patient(self, confirm: bool = False, discard_draft: bool = True) -> None:
         if confirm and self._has_unsaved_input():
             ans = QMessageBox.question(
                 self,
@@ -586,7 +586,8 @@ class PrescriptionPage(QWidget):
         self.visit_date_edit.setDate(QDate.currentDate())
 
         self._clear_consultation_only()
-        self.clear_draft()
+        if discard_draft:
+            self.clear_draft()
         self.full_name_edit.setFocus()
 
     def _clear_consultation_only(self) -> None:
@@ -764,8 +765,7 @@ class PrescriptionPage(QWidget):
                 )
                 session.add(patient)
                 session.flush()
-                self.active_patient_db_id = patient.id
-                self.mode_badge.setText(f"Saved Patient  •  {patient.patient_id}")
+                # Do not switch form identity before the transaction succeeds.
 
             rec = PrescriptionRecord(
                 patient_db_id=patient.id,
@@ -794,6 +794,8 @@ class PrescriptionPage(QWidget):
             )
             session.add(rec)
             session.commit()
+            self.active_patient_db_id = patient.id
+            self.mode_badge.setText(f"Saved Patient  •  {patient.patient_id}")
             self.clear_draft()
             self.record_saved.emit()
             return rec
@@ -888,11 +890,11 @@ class PrescriptionPage(QWidget):
                 "lab_tests": self.labs_edit.toPlainText(),
                 "medications": self._collect_medications(),
             }
-            DRAFT_PATH.write_text(
-                json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8"
-            )
-        except Exception:
-            pass
+            temp = DRAFT_PATH.with_suffix(".json.tmp")
+            temp.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
+            temp.replace(DRAFT_PATH)
+        except Exception as exc:
+            log_error("Consultation draft save failed", exc)
 
     def clear_draft(self) -> None:
         try:
@@ -920,6 +922,14 @@ class PrescriptionPage(QWidget):
             return
 
         self.active_patient_db_id = state.get("active_patient_db_id")
+        if self.active_patient_db_id is not None:
+            with SessionLocal() as session:
+                patient = session.get(Patient, self.active_patient_db_id)
+                if patient is None or patient.patient_id != state.get("patient_id"):
+                    QMessageBox.warning(self, "Draft patient mismatch",
+                        "The saved draft no longer matches a patient in this database. It will not be loaded; contact support to recover the draft safely.")
+                    self.active_patient_db_id = None
+                    return
         if state.get("patient_id"):
             self.patient_id_edit.setText(state["patient_id"])
             if self.active_patient_db_id:

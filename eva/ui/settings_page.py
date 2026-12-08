@@ -173,7 +173,7 @@ class SettingsPage(QWidget):
 
         self.new_pwd_edit = QLineEdit()
         self.new_pwd_edit.setEchoMode(QLineEdit.Password)
-        self.new_pwd_edit.setPlaceholderText("New password (minimum 4 characters)")
+        self.new_pwd_edit.setPlaceholderText("New password (minimum 12 characters)")
 
         self.confirm_pwd_edit = QLineEdit()
         self.confirm_pwd_edit.setEchoMode(QLineEdit.Password)
@@ -303,9 +303,9 @@ class SettingsPage(QWidget):
             )
             return
 
-        if len(new_pwd) < 4:
+        if len(new_pwd) < 12:
             QMessageBox.warning(
-                self, "Weak Password", "Password must be at least 4 characters."
+                self, "Weak Password", "Password must be at least 12 characters."
             )
             return
         if new_pwd != confirm:
@@ -314,6 +314,7 @@ class SettingsPage(QWidget):
             )
             return
         self.settings.set("password_hash", hash_password(new_pwd))
+        self.settings.session_password = new_pwd
         QMessageBox.information(
             self, "Password Updated", "Login password has been updated."
         )

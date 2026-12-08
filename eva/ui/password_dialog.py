@@ -77,6 +77,8 @@ class AppPasswordDialog(QDialog):
     def try_unlock(self) -> None:
         pwd = self.pwd_edit.text()
         if verify_password(pwd, self.expected_hash):
+            if self.settings is not None:
+                self.settings.session_password = pwd
             self._unlocked = True
             if self.settings is not None and not self.expected_hash.startswith("pbkdf2$"):
                 try:
@@ -131,7 +133,7 @@ class SetPasswordDialog(QDialog):
 
         self.p1 = QLineEdit()
         self.p1.setEchoMode(QLineEdit.Password)
-        self.p1.setPlaceholderText("New password (minimum 4 characters)")
+        self.p1.setPlaceholderText("New password (minimum 12 characters)")
         self.p1.setMinimumHeight(36)
         layout.addWidget(self.p1)
 
@@ -160,13 +162,14 @@ class SetPasswordDialog(QDialog):
     def _save(self) -> None:
         a = self.p1.text()
         b = self.p2.text()
-        if len(a) < 4:
-            self.err.setText("Password must be at least 4 characters.")
+        if len(a) < 12:
+            self.err.setText("Password must be at least 12 characters.")
             return
         if a != b:
             self.err.setText("Passwords do not match.")
             return
         self.settings.set("password_hash", hash_password(a))
+        self.settings.session_password = a
         self.accept()
 
 

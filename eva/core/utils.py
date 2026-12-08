@@ -14,6 +14,7 @@ import tempfile
 import traceback
 import zlib
 from datetime import datetime
+from contextlib import closing
 from pathlib import Path
 from typing import Dict, Optional
 
@@ -25,7 +26,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 
 from eva.core.config import APP_NAME, BACKUP_DIR, DB_PATH, LOG_PATH
-from eva.core.database import checkpoint_wal, dispose_database, run_migrations, safe_backup_db
+from eva.core.database import checkpoint_wal, dispose_database, run_migrations, safe_backup_db, _create_engine_for
 
 BACKUP_MAGIC_V1 = b"JFCBAK01"
 BACKUP_MAGIC_V2 = b"JFCBAK02"  # PBKDF2-HMAC-SHA256 + AES-256-GCM AEAD
@@ -107,6 +108,8 @@ def verify_password(password: str, stored_hash: str) -> bool:
             salt = bytes.fromhex(salt_hex)
             expected = bytes.fromhex(digest_hex)
             iterations = int(iterations_s)
+            if not 1 <= iterations <= 2_000_000 or len(salt) != 16 or len(expected) != 32:
+                return False
         except (ValueError, IndexError):
             return False
         actual = hashlib.pbkdf2_hmac(
@@ -232,7 +235,7 @@ def create_encrypted_backup(dest_path: Path, password: str) -> Path:
 
 
 def backup_database_to(dest_folder: str, password: Optional[str] = None) -> str:
-    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+    ts = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     if password:
         dest_path = Path(dest_folder) / f"jfc_clinic_backup_{ts}.jfcbak"
         create_encrypted_backup(dest_path, password)
@@ -242,18 +245,22 @@ def backup_database_to(dest_folder: str, password: Optional[str] = None) -> str:
     return str(dest_path)
 
 
-def auto_backup_to(dest_folder: str) -> str:
-    if not DB_PATH.exists():
-        raise FileNotFoundError("No database file found to back up.")
+def auto_backup_to(dest_folder: str, password: str = "") -> str:
+    """Create a new encrypted snapshot before pruning older automatic backups."""
+    if not password:
+        raise PasswordRequiredError("Log in to enable encrypted automatic backups.")
     dest_dir = Path(dest_folder)
     dest_dir.mkdir(parents=True, exist_ok=True)
-    for old_file in dest_dir.glob("jfc_auto_backup*.db"):
+    ts = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+    dest_path = dest_dir / f"jfc_auto_backup_{ts}.jfcbak"
+    create_encrypted_backup(dest_path, password)
+    # Keep seven successful encrypted snapshots. Never delete legacy plain files silently.
+    snapshots = sorted(dest_dir.glob("jfc_auto_backup_*.jfcbak"), reverse=True)
+    for old_file in snapshots[7:]:
         try:
             old_file.unlink()
-        except Exception:
-            pass
-    dest_path = dest_dir / "jfc_auto_backup.db"
-    create_plain_backup(dest_path)
+        except OSError as exc:
+            log_error("Old backup cleanup failed", exc)
     return str(dest_path)
 
 
@@ -309,7 +316,7 @@ def restore_backup_file(src_path: Path, password: Optional[str] = None) -> Dict[
         raise FileNotFoundError(f"Backup file not found: {src_path}")
 
     raw = src_path.read_bytes()
-    fd, tmp_db_str = tempfile.mkstemp(prefix="jfc_restore_", suffix=".db")
+    fd, tmp_db_str = tempfile.mkstemp(prefix=".jfc_restore_", suffix=".db", dir=DB_PATH.parent)
     os.close(fd)
     tmp_db = Path(tmp_db_str)
 
@@ -371,33 +378,30 @@ def restore_backup_file(src_path: Path, password: Optional[str] = None) -> Dict[
                 "Unsupported file format. Select a .jfcbak or .db clinic backup."
             )
 
+        _validate_sqlite_backup(tmp_db)
+        # Migrate and validate the candidate before touching the live database.
+        staged_engine = _create_engine_for(tmp_db)
+        try:
+            run_migrations(staged_engine)
+        finally:
+            staged_engine.dispose()
         counts = _validate_sqlite_backup(tmp_db)
 
-        # Make a pre-restore safety backup of the current live database
         safety_path = ""
         if DB_PATH.exists():
-            ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-            BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+            ts = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
             safety_file = BACKUP_DIR / f"pre_restore_{ts}.db"
-            try:
-                checkpoint_wal()
-                safe_backup_db(safety_file)
-                safety_path = str(safety_file)
-            except Exception:
-                pass
+            # Failure must abort restoration, not silently discard the current records.
+            safe_backup_db(safety_file)
+            safety_path = str(safety_file)
 
-        # Release DB handles and replace live database cleanly
+        # SQLite's backup API updates the destination transactionally, including WAL.
+        # Never unlink active WAL/SHM files or overwrite the live DB with shutil.copy.
         dispose_database()
-        for suffix in ("-wal", "-shm"):
-            wal_file = Path(str(DB_PATH) + suffix)
-            if wal_file.exists():
-                try:
-                    wal_file.unlink()
-                except Exception:
-                    pass
-
-        shutil.copy2(tmp_db, DB_PATH)
-        run_migrations()
+        with closing(sqlite3.connect(str(tmp_db), timeout=30)) as src:
+            with closing(sqlite3.connect(str(DB_PATH), timeout=30)) as dst:
+                src.backup(dst)
+        dispose_database()
 
         return {
             "patients": counts["patients"],

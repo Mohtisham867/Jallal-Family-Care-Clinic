@@ -86,7 +86,7 @@ class BackupPage(QWidget):
 
         self.bak_pwd_edit = QLineEdit()
         self.bak_pwd_edit.setEchoMode(QLineEdit.Password)
-        self.bak_pwd_edit.setPlaceholderText("Enter backup encryption password (min 4 chars)")
+        self.bak_pwd_edit.setPlaceholderText("Enter backup encryption password (min 12 chars)")
 
         self.bak_pwd_confirm = QLineEdit()
         self.bak_pwd_confirm.setEchoMode(QLineEdit.Password)
@@ -141,7 +141,8 @@ class BackupPage(QWidget):
         af.setSpacing(10)
 
         ab = self.settings.get("auto_backup", {})
-        self.auto_check = QCheckBox("Enable automatic local backup")
+        self.auto_check = QCheckBox("Enable encrypted automatic backup")
+        af.addRow(QLabel("Automatic backups use the login password at the time of backup. Keep old passwords for recovery; seven recent encrypted backups are retained."))
         self.auto_check.setChecked(bool(ab.get("enabled", False)))
 
         folder_wrap = QWidget()
@@ -209,9 +210,9 @@ class BackupPage(QWidget):
     def _create_encrypted_backup_dialog(self) -> None:
         p1 = self.bak_pwd_edit.text()
         p2 = self.bak_pwd_confirm.text()
-        if len(p1) < 4:
+        if len(p1) < 12:
             QMessageBox.warning(
-                self, "Password Required", "Enter a backup password of at least 4 characters."
+                self, "Password Required", "Enter a backup password of at least 12 characters."
             )
             return
         if p1 != p2:
@@ -237,6 +238,10 @@ class BackupPage(QWidget):
             QMessageBox.critical(self, "Backup Failed", str(e))
 
     def _create_plain_backup_dialog(self) -> None:
+        if QMessageBox.question(self, "Unencrypted patient data",
+            "This export contains readable confidential patient records. Use encrypted backup instead unless a protected destination is required. Continue?",
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+            return
         folder = QFileDialog.getExistingDirectory(self, "Select Folder for Unencrypted Backup")
         if not folder:
             return
@@ -325,7 +330,7 @@ class BackupPage(QWidget):
             QMessageBox.warning(self, "Missing Folder", "Choose a destination folder first.")
             return
         try:
-            saved = auto_backup_to(folder)
+            saved = auto_backup_to(folder, self.settings.session_password)
             now_str = datetime.now().isoformat()
             ab = self.settings.get("auto_backup", {})
             ab["last_backup"] = now_str

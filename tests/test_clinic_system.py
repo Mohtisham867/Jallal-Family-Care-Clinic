@@ -311,6 +311,11 @@ def run_all_tests() -> None:
     cp.save_draft()
     from eva.core.config import DRAFT_PATH
     assert DRAFT_PATH.exists()
+    # Initial form construction must not erase a crash-recovery draft.
+    reopened_page = type(cp)(settings)
+    assert DRAFT_PATH.exists(), 'Startup erased the existing draft'
+    reopened_page._draft_timer.stop()
+    reopened_page.deleteLater()
     cp.clear_draft()
     assert not DRAFT_PATH.exists()
     print("[PASS] 9. Consultation draft save & clear")
@@ -321,6 +326,17 @@ def run_all_tests() -> None:
     bak_file = Path(backup_database_to(str(bak_dir), password="BackupSecret99"))
     assert bak_file.exists() and bak_file.suffix == ".jfcbak"
     assert bak_file.read_bytes().startswith(BACKUP_MAGIC_V2)
+
+    from eva.core.utils import auto_backup_to
+    auto_file = Path(auto_backup_to(str(bak_dir), "BackupSecret99"))
+    assert auto_file.read_bytes().startswith(BACKUP_MAGIC_V2)
+    auto_file2 = Path(auto_backup_to(str(bak_dir), "BackupSecret99"))
+    assert auto_file != auto_file2 and auto_file.exists()
+    try:
+        auto_backup_to(str(bak_dir))
+        raise AssertionError("Automatic backup without password must fail")
+    except PasswordRequiredError:
+        pass
 
     # Tampered ciphertext/tag must fail GCM authentication
     tampered_file = _TMP_ROOT / "tampered.jfcbak"

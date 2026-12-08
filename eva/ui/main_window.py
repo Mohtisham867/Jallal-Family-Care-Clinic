@@ -71,7 +71,7 @@ class MainWindow(QMainWindow):
                 should_run = True
         if should_run:
             try:
-                auto_backup_to(folder)
+                auto_backup_to(folder, self.settings.session_password)
                 cfg["last_backup"] = now.isoformat()
                 self.settings.set("auto_backup", cfg)
             except Exception as e:
@@ -291,6 +291,7 @@ class MainWindow(QMainWindow):
             app.setQuitOnLastWindowClosed(False)
         try:
             self.hide()
+            self.settings.session_password = ""
             if run_app_password_gate(self.settings):
                 self.show()
                 self.raise_()

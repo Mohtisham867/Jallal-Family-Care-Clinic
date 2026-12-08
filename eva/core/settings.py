@@ -17,6 +17,8 @@ from eva.core.config import DEFAULT_SETTINGS, SETTINGS_PATH, THEME_CLINICAL_TEAL
 class SettingsManager:
     def __init__(self) -> None:
         self.settings = copy.deepcopy(DEFAULT_SETTINGS)
+        # Runtime only: never serialized to settings.json.
+        self.session_password = ""
         self.load()
 
     def load(self) -> None:
@@ -25,8 +27,8 @@ class SettingsManager:
                 with open(SETTINGS_PATH, encoding="utf-8") as f:
                     loaded = json.load(f)
                 self._deep_merge(self.settings, loaded)
-            except Exception:
-                pass
+            except Exception as exc:
+                raise RuntimeError("Cannot read clinic settings; refusing to reset authentication.") from exc
         # Ensure clinic software uses the clean white + teal clinical theme
         if self.settings.get("theme_preset") != "clinical_teal":
             self.settings["theme_preset"] = "clinical_teal"

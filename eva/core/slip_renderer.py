@@ -959,8 +959,8 @@ def paint_paginator_to_device(paginator: SlipPaginator, device) -> None:
         painter.setRenderHint(QPainter.TextAntialiasing, True)
         painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
         for i in range(paginator.page_count()):
-            if i > 0:
-                device.newPage()
+            if i > 0 and not device.newPage():
+                raise RuntimeError("Printer/PDF device could not start the next page.")
             if isinstance(device, QPrinter):
                 rect = device.pageRect(QPrinter.DevicePixel)
                 dw, dh = rect.width(), rect.height()

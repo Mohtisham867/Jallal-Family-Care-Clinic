@@ -10,8 +10,10 @@ Design goals for multi-year clinic use:
 
 from __future__ import annotations
 
-import shutil
+import os
 import sqlite3
+import tempfile
+from contextlib import closing
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
@@ -138,15 +140,20 @@ def safe_backup_db(dest_path: Path, src_path: Path = DB_PATH) -> None:
     dest_path.parent.mkdir(parents=True, exist_ok=True)
     if not src_path.exists():
         raise FileNotFoundError(f"Database file not found: {src_path}")
+    if src_path.resolve() == dest_path.resolve():
+        raise ValueError("Backup destination must differ from source.")
+    fd, name = tempfile.mkstemp(prefix=".snapshot-", suffix=".db", dir=dest_path.parent)
+    os.close(fd)
+    staged = Path(name)
     try:
-        src = sqlite3.connect(str(src_path), timeout=30)
-        dst = sqlite3.connect(str(dest_path))
-        with dst:
-            src.backup(dst)
-        dst.close()
-        src.close()
-    except Exception:
-        shutil.copy2(src_path, dest_path)
+        with closing(sqlite3.connect(str(src_path), timeout=30)) as src:
+            with closing(sqlite3.connect(str(staged), timeout=30)) as dst:
+                src.backup(dst)
+                if dst.execute("PRAGMA integrity_check").fetchone() != ("ok",):
+                    raise RuntimeError("Backup integrity check failed.")
+        os.replace(staged, dest_path)
+    finally:
+        staged.unlink(missing_ok=True)
 
 
 def _adopt_legacy_database_if_needed() -> None:
@@ -164,8 +171,8 @@ def _adopt_legacy_database_if_needed() -> None:
                 safe_backup_db(BACKUP_DIR / f"pre_migration_legacy_{ts}.db", src_path=candidate)
                 safe_backup_db(DB_PATH, src_path=candidate)
                 break
-            except Exception:
-                pass
+            except Exception as exc:
+                raise RuntimeError("Legacy database import failed; original retained.") from exc
 
 
 _adopt_legacy_database_if_needed()
@@ -176,7 +183,8 @@ SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False
 
 def _schema_needs_migration(eng) -> bool:
     """Check whether existing database requires table creation or column additions."""
-    if not DB_PATH.exists() or DB_PATH.stat().st_size == 0:
+    source = Path(eng.url.database)
+    if not source.exists() or source.stat().st_size == 0:
         return False
     with eng.connect() as conn:
         tables = {
@@ -222,12 +230,9 @@ def run_migrations(target_engine=None) -> None:
 
     # 1. Back up existing DB before schema changes
     if _schema_needs_migration(eng):
-        ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+        ts = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
         backup_file = BACKUP_DIR / f"pre_migration_{ts}.db"
-        try:
-            safe_backup_db(backup_file, src_path=DB_PATH)
-        except Exception:
-            pass
+        safe_backup_db(backup_file, src_path=Path(eng.url.database))
 
     # 2. Create any new tables
     Base.metadata.create_all(eng)
@@ -293,15 +298,10 @@ def run_migrations(target_engine=None) -> None:
                 if phone:
                     patient = (
                         session.query(Patient)
-                        .filter(Patient.full_name.ilike(pname), Patient.phone == phone)
+                        .filter(sa_text("lower(full_name) = lower(:name)").bindparams(name=pname), Patient.phone == phone)
                         .first()
                     )
-                if patient is None:
-                    patient = (
-                        session.query(Patient)
-                        .filter(Patient.full_name.ilike(pname))
-                        .first()
-                    )
+                # Never merge unrelated patients solely because their names match.
                 if patient is None:
                     new_uid = generate_next_patient_id(session)
                     now_iso = datetime.now().isoformat()
@@ -326,6 +326,7 @@ def run_migrations(target_engine=None) -> None:
             session.commit()
     except Exception:
         session.rollback()
+        raise
     finally:
         session.close()
 
