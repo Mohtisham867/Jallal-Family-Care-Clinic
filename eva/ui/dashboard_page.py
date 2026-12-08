@@ -10,6 +10,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -40,21 +41,32 @@ class DashboardPage(QWidget):
 
     def _setup_ui(self) -> None:
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(24, 20, 24, 20)
-        layout.setSpacing(16)
+        layout.setContentsMargins(20, 18, 20, 18)
+        layout.setSpacing(14)
 
         # Header row
-        top = QHBoxLayout()
+        heading = QLabel("Dashboard")
+        heading.setObjectName("PageTitle")
+        layout.addWidget(heading)
+        welcome = QFrame()
+        welcome.setObjectName("WelcomePanel")
+        top = QVBoxLayout(welcome)
+        top.setContentsMargins(16, 14, 16, 14)
+        top.setSpacing(8)
         title_col = QVBoxLayout()
         title_col.setSpacing(2)
         self.welcome_label = QLabel(APP_NAME)
-        self.welcome_label.setObjectName("PageTitle")
+        self.welcome_label.setObjectName("WelcomeTitle")
+        self.welcome_label.setWordWrap(True)
         self.sub_label = QLabel(datetime.now().strftime("%A, %d %B %Y  •  Offline Local Database"))
         self.sub_label.setObjectName("MutedLabel")
         title_col.addWidget(self.welcome_label)
         title_col.addWidget(self.sub_label)
         top.addLayout(title_col)
-        top.addStretch()
+        layout.addWidget(welcome)
+
+        quick = QHBoxLayout()
+        quick.setSpacing(8)
 
         new_btn = QPushButton("+ New Consultation")
         new_btn.setObjectName("PrimaryButton")
@@ -70,14 +82,16 @@ class DashboardPage(QWidget):
         backup_btn.setMinimumHeight(40)
         backup_btn.clicked.connect(lambda: self.navigate_to.emit(4))
 
-        top.addWidget(new_btn)
-        top.addWidget(records_btn)
-        top.addWidget(backup_btn)
-        layout.addLayout(top)
+        quick.addWidget(new_btn, 1)
+        quick.addWidget(records_btn, 1)
+        quick.addWidget(backup_btn, 1)
+        layout.addLayout(quick)
 
         # KPI Cards
-        cards_row = QHBoxLayout()
-        cards_row.setSpacing(14)
+        cards_row = QGridLayout()
+        cards_row.setSpacing(10)
+        for column in range(2):
+            cards_row.setColumnStretch(column, 1)
 
         self.card_patients, self.val_patients = self._make_kpi_card(
             "Registered Patients", "0", "Unique clinic IDs (JFC-1001+)"
@@ -92,10 +106,10 @@ class DashboardPage(QWidget):
             "Login Security", "Unprotected", "Configure in Settings"
         )
 
-        cards_row.addWidget(self.card_patients)
-        cards_row.addWidget(self.card_today)
-        cards_row.addWidget(self.card_total)
-        cards_row.addWidget(self.card_security)
+        cards_row.addWidget(self.card_patients, 0, 0)
+        cards_row.addWidget(self.card_today, 0, 1)
+        cards_row.addWidget(self.card_total, 1, 0)
+        cards_row.addWidget(self.card_security, 1, 1)
         layout.addLayout(cards_row)
 
         # Recent Consultations
@@ -110,10 +124,13 @@ class DashboardPage(QWidget):
         r_title.setObjectName("SectionTitle")
         rh.addWidget(r_title)
         rh.addStretch()
-        hint = QLabel("Double-click any row to preview or reprint the prescription slip")
-        hint.setObjectName("MutedLabel")
-        rh.addWidget(hint)
+        view_records = QPushButton("View Records")
+        view_records.clicked.connect(lambda: self.navigate_to.emit(2))
+        rh.addWidget(view_records)
         rl.addLayout(rh)
+        hint = QLabel("Double-click a visit to view its prescription.")
+        hint.setObjectName("MutedLabel")
+        rl.addWidget(hint)
 
         self.recent_table = QTableWidget(0, 5)
         self.recent_table.setHorizontalHeaderLabels(
@@ -124,6 +141,9 @@ class DashboardPage(QWidget):
         self.recent_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.recent_table.setAlternatingRowColors(True)
         self.recent_table.verticalHeader().setVisible(False)
+        self.recent_table.verticalHeader().setDefaultSectionSize(36)
+        self.recent_table.setShowGrid(False)
+        self.recent_table.setMinimumHeight(110)
         self.recent_table.doubleClicked.connect(self._preview_selected)
         rl.addWidget(self.recent_table, 1)
 
@@ -133,7 +153,7 @@ class DashboardPage(QWidget):
         card = QFrame()
         card.setObjectName("CardPanel")
         cl = QVBoxLayout(card)
-        cl.setContentsMargins(16, 14, 16, 14)
+        cl.setContentsMargins(14, 10, 14, 10)
         cl.setSpacing(4)
 
         lbl = QLabel(label)
@@ -141,10 +161,11 @@ class DashboardPage(QWidget):
         lbl.setStyleSheet("font-size: 12px; font-weight: 600; color: #64748b;")
 
         val = QLabel(initial)
-        val.setStyleSheet("font-size: 24px; font-weight: 800; color: #0d9488;")
+        val.setObjectName("KpiValue")
 
         sub_lbl = QLabel(sub)
         sub_lbl.setObjectName("MutedLabel")
+        sub_lbl.setWordWrap(True)
         sub_lbl.setStyleSheet("font-size: 11px; color: #64748b;")
 
         cl.addWidget(lbl)
@@ -156,7 +177,7 @@ class DashboardPage(QWidget):
         clinic = self.settings.get_clinic_info()
         cname = clinic.get("name") or APP_NAME
         doc = clinic.get("doctor_name", "").strip()
-        self.welcome_label.setText(cname)
+        self.welcome_label.setText("Welcome to " + cname)
         date_str = datetime.now().strftime("%A, %d %B %Y")
         doc_part = f"Dr. {doc}  •  " if doc and not doc.lower().startswith("dr") else (f"{doc}  •  " if doc else "")
         self.sub_label.setText(f"{doc_part}{date_str}  •  Offline Local Database")

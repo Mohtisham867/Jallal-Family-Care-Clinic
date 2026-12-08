@@ -16,6 +16,7 @@ import sys
 from PySide6.QtWidgets import QApplication
 
 from eva.core.config import APP_NAME
+from eva.core.branding import clinic_icon
 from eva.core.settings import SettingsManager
 from eva.core.styles import generate_stylesheet
 from eva.core.utils import global_exception_hook
@@ -35,6 +36,7 @@ def main() -> None:
     app.installEventFilter(no_scroll_filter)
 
     settings = SettingsManager()
+    app.setWindowIcon(clinic_icon(settings.get_clinic_info().get("logo_path", "")))
     app.setStyleSheet(generate_stylesheet(settings))
 
     if not run_app_password_gate(settings):

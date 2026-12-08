@@ -142,7 +142,10 @@ class BackupPage(QWidget):
 
         ab = self.settings.get("auto_backup", {})
         self.auto_check = QCheckBox("Enable encrypted automatic backup")
-        af.addRow(QLabel("Automatic backups use the login password at the time of backup. Keep old passwords for recovery; seven recent encrypted backups are retained."))
+        schedule_hint = QLabel("Automatic backups use your login password at the time of backup. Keep old passwords for recovery; seven recent encrypted backups are retained.")
+        schedule_hint.setWordWrap(True)
+        schedule_hint.setObjectName("MutedLabel")
+        af.addRow(schedule_hint)
         self.auto_check.setChecked(bool(ab.get("enabled", False)))
 
         folder_wrap = QWidget()

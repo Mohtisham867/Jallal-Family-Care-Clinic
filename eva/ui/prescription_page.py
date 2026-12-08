@@ -153,9 +153,7 @@ class MedicationRowWidget(QFrame):
 
     def __init__(self, data: Optional[dict] = None) -> None:
         super().__init__()
-        self.setStyleSheet(
-            "QFrame { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; }"
-        )
+        self.setObjectName("MedicineRow")
         row = QHBoxLayout(self)
         row.setContentsMargins(8, 6, 8, 6)
         row.setSpacing(6)
@@ -163,7 +161,7 @@ class MedicationRowWidget(QFrame):
         self.type_combo = QComboBox()
         self.type_combo.setEditable(True)
         self.type_combo.addItems(DRUG_FORM_OPTIONS)
-        self.type_combo.setFixedWidth(86)
+        self.type_combo.setFixedWidth(72)
         self.type_combo.setToolTip("Form (e.g. TAB, SYP, CAP)")
 
         self.name_edit = QLineEdit()
@@ -171,25 +169,25 @@ class MedicationRowWidget(QFrame):
 
         self.dosage_edit = QLineEdit()
         self.dosage_edit.setPlaceholderText("Dosage (e.g. 500mg)")
-        self.dosage_edit.setFixedWidth(125)
+        self.dosage_edit.setFixedWidth(94)
 
         self.freq_combo = QComboBox()
         self.freq_combo.setEditable(True)
         self.freq_combo.addItems(FREQUENCY_SUGGESTIONS)
-        self.freq_combo.setFixedWidth(105)
+        self.freq_combo.setFixedWidth(88)
         if self.freq_combo.lineEdit():
             self.freq_combo.lineEdit().setPlaceholderText("Freq (1+0+1)")
 
         self.duration_combo = QComboBox()
         self.duration_combo.setEditable(True)
         self.duration_combo.addItems(DURATION_SUGGESTIONS)
-        self.duration_combo.setFixedWidth(110)
+        self.duration_combo.setFixedWidth(95)
         if self.duration_combo.lineEdit():
             self.duration_combo.lineEdit().setPlaceholderText("Duration")
 
         self.notes_edit = QLineEdit()
         self.notes_edit.setPlaceholderText("Notes (optional)")
-        self.notes_edit.setFixedWidth(135)
+        self.notes_edit.setMinimumWidth(88)
 
         del_btn = QToolButton()
         del_btn.setText("✕")
@@ -250,7 +248,7 @@ class PrescriptionPage(QWidget):
 
     def _setup_ui(self) -> None:
         root = QVBoxLayout(self)
-        root.setContentsMargins(24, 16, 24, 16)
+        root.setContentsMargins(16, 14, 16, 14)
         root.setSpacing(12)
 
         # Header & patient mode bar
@@ -264,8 +262,10 @@ class PrescriptionPage(QWidget):
         self.mode_badge.setObjectName("BadgeLabel")
         top.addWidget(self.mode_badge)
         top.addStretch()
+        root.addLayout(top)
+        patient_actions = QHBoxLayout()
 
-        pick_btn = QPushButton("Select Existing Patient")
+        pick_btn = QPushButton("Find Existing Patient")
         pick_btn.setObjectName("SecondaryAccentButton")
         pick_btn.setMinimumHeight(36)
         pick_btn.clicked.connect(self._open_patient_picker)
@@ -274,9 +274,10 @@ class PrescriptionPage(QWidget):
         new_btn.setMinimumHeight(36)
         new_btn.clicked.connect(lambda: self.start_new_patient(confirm=True))
 
-        top.addWidget(pick_btn)
-        top.addWidget(new_btn)
-        root.addLayout(top)
+        patient_actions.addWidget(pick_btn)
+        patient_actions.addWidget(new_btn)
+        patient_actions.addStretch()
+        root.addLayout(patient_actions)
 
         # Scrollable workspace body
         scroll = QScrollArea()
@@ -341,30 +342,27 @@ class PrescriptionPage(QWidget):
         self.visit_date_edit.setDate(QDate.currentDate())
         self.visit_date_edit.setMinimumHeight(34)
 
-        pg.addWidget(QLabel("Patient ID:"), 0, 0)
-        pg.addWidget(self.patient_id_edit, 0, 1)
-        pg.addWidget(QLabel("Full Name *:"), 0, 2)
-        pg.addWidget(self.full_name_edit, 0, 3)
-        pg.addWidget(QLabel("Visit Date:"), 0, 4)
-        pg.addWidget(self.visit_date_edit, 0, 5)
-
-        pg.addWidget(QLabel("Age:"), 1, 0)
-        pg.addWidget(age_wrap, 1, 1)
-        pg.addWidget(QLabel("Gender:"), 1, 2)
-        pg.addWidget(self.gender_combo, 1, 3)
-        pg.addWidget(QLabel("Blood Group:"), 1, 4)
-        pg.addWidget(self.blood_combo, 1, 5)
-
-        pg.addWidget(QLabel("Phone:"), 2, 0)
-        pg.addWidget(self.phone_edit, 2, 1)
-        pg.addWidget(QLabel("CNIC (Optional):"), 2, 2)
-        pg.addWidget(self.cnic_edit, 2, 3)
-        pg.addWidget(QLabel("Address:"), 2, 4)
-        pg.addWidget(self.address_edit, 2, 5)
-
-        pg.setColumnStretch(1, 2)
-        pg.setColumnStretch(3, 3)
-        pg.setColumnStretch(5, 3)
+        # Labels above inputs provide more width for real names and addresses.
+        fields = [
+            ("Patient ID", self.patient_id_edit),
+            ("Full Name *", self.full_name_edit),
+            ("Visit Date", self.visit_date_edit),
+            ("Age", age_wrap),
+            ("Gender", self.gender_combo),
+            ("Blood Group", self.blood_combo),
+            ("Phone", self.phone_edit),
+            ("CNIC (Optional)", self.cnic_edit),
+            ("Address", self.address_edit),
+        ]
+        for index, (label, widget) in enumerate(fields):
+            row, column = divmod(index, 3)
+            caption = QLabel(label)
+            caption.setBuddy(widget)
+            caption.setObjectName("MutedLabel")
+            pg.addWidget(caption, row * 2, column)
+            pg.addWidget(widget, row * 2 + 1, column)
+        for column in range(3):
+            pg.setColumnStretch(column, 1)
         patient_group.setLayout(pg)
         body.addWidget(patient_group)
 
@@ -437,11 +435,11 @@ class PrescriptionPage(QWidget):
         hdr.setContentsMargins(8, 0, 42, 0)
         hdr.setSpacing(6)
         for text, stretch, width in [
-            ("Form", 0, 86),
+            ("Form", 0, 72),
             ("Medicine Name", 2, None),
-            ("Dosage", 0, 125),
-            ("Frequency", 0, 105),
-            ("Duration", 0, 110),
+            ("Dosage", 0, 94),
+            ("Frequency", 0, 88),
+            ("Duration", 0, 95),
             ("Instructions / Notes", 1, None),
         ]:
             l = QLabel(text)
@@ -503,24 +501,24 @@ class PrescriptionPage(QWidget):
         ab.setContentsMargins(16, 10, 16, 10)
         ab.setSpacing(12)
 
-        hint_lbl = QLabel("Patient records and consultations are stored offline in the local database.")
-        hint_lbl.setObjectName("MutedLabel")
-        ab.addWidget(hint_lbl)
         ab.addStretch()
 
         self.save_record_btn = QPushButton("Save Record")
         self.save_record_btn.setObjectName("SecondaryAccentButton")
-        self.save_record_btn.setMinimumSize(145, 42)
+        self.save_record_btn.setMinimumSize(116, 42)
         self.save_record_btn.clicked.connect(self.save_record)
 
         self.preview_btn = QPushButton("Print Preview")
-        self.preview_btn.setMinimumSize(145, 42)
+        self.preview_btn.setMinimumSize(116, 42)
         self.preview_btn.clicked.connect(self.show_print_preview)
 
         self.save_print_btn = QPushButton("Save && Print")
         self.save_print_btn.setObjectName("PrimaryButton")
-        self.save_print_btn.setMinimumSize(155, 42)
+        self.save_print_btn.setMinimumSize(128, 42)
         self.save_print_btn.clicked.connect(self.save_and_print)
+        self.save_record_btn.setToolTip("Save the consultation without printing")
+        self.preview_btn.setToolTip("Review the prescription before printing")
+        self.save_print_btn.setToolTip("Save once and open the Windows printer dialog")
 
         ab.addWidget(self.save_record_btn)
         ab.addWidget(self.preview_btn)

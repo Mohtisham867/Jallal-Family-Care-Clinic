@@ -10,7 +10,7 @@ import os
 from datetime import datetime, timedelta
 
 from PySide6.QtCore import QSize, Qt, QTimer
-from PySide6.QtGui import QPixmap
+from PySide6.QtGui import QPixmap, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
     QButtonGroup,
@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 )
 
 from eva.core.config import APP_NAME
+from eva.core.branding import clinic_icon, clinic_logo_pixmap
 from eva.core.settings import SettingsManager
 from eva.core.styles import make_nav_icon
 from eva.core.utils import auto_backup_to, log_error
@@ -42,7 +43,11 @@ class MainWindow(QMainWindow):
     def __init__(self, settings: SettingsManager) -> None:
         super().__init__()
         self.settings = settings
-        self.setMinimumSize(1180, 760)
+        self.setMinimumSize(920, 560)
+        screen = QApplication.primaryScreen()
+        if screen is not None:
+            area = screen.availableGeometry()
+            self.resize(min(1320, area.width()), min(820, area.height()))
         self._setup_ui()
         self.refresh_branding()
 
@@ -88,13 +93,13 @@ class MainWindow(QMainWindow):
         # ── Slim clinical header ───────────────────────────────────
         self.header = QFrame()
         self.header.setObjectName("AppHeader")
-        self.header.setFixedHeight(60)
+        self.header.setFixedHeight(68)
         hl = QHBoxLayout(self.header)
         hl.setContentsMargins(20, 0, 20, 0)
         hl.setSpacing(12)
 
-        self.brand_mark = QLabel("JFC")
-        self.brand_mark.setFixedSize(36, 36)
+        self.brand_mark = QLabel()
+        self.brand_mark.setFixedSize(48, 48)
         self.brand_mark.setAlignment(Qt.AlignCenter)
         self.brand_mark.setStyleSheet(
             "background: #0d9488; color: #ffffff; font-size: 13px; "
@@ -133,10 +138,14 @@ class MainWindow(QMainWindow):
 
         self.sidebar = QFrame()
         self.sidebar.setObjectName("Sidebar")
-        self.sidebar.setFixedWidth(220)
+        self.sidebar.setFixedWidth(200)
         sl = QVBoxLayout(self.sidebar)
         sl.setContentsMargins(12, 16, 12, 14)
-        sl.setSpacing(4)
+        sl.setSpacing(6)
+        nav_caption = QLabel("WORKSPACE")
+        nav_caption.setObjectName("SidebarLabel")
+        nav_caption.setContentsMargins(10, 4, 0, 10)
+        sl.addWidget(nav_caption)
 
         self.btn_group = QButtonGroup(self)
         self.btn_group.setExclusive(True)
@@ -157,8 +166,11 @@ class MainWindow(QMainWindow):
             btn.setCheckable(True)
             btn.setMinimumHeight(44)
             btn.setCursor(Qt.PointingHandCursor)
-            btn.setIcon(make_nav_icon(icon_kind, "#475569", 18))
+            btn.setIcon(make_nav_icon(icon_kind, "#d0e9e7", 18))
             btn.setIconSize(QSize(18, 18))
+            btn.setToolTip(label.replace("&&", "&") + f"  (Ctrl+{idx + 1})")
+            shortcut = QShortcut(QKeySequence(f"Ctrl+{idx + 1}"), self)
+            shortcut.activated.connect(lambda i=idx: self.switch_page(i))
             btn.clicked.connect(lambda _checked, i=idx: self.switch_page(i))
             self.btn_group.addButton(btn, idx)
             sl.addWidget(btn)
@@ -171,11 +183,11 @@ class MainWindow(QMainWindow):
         self.logout_btn.setObjectName("NavButton")
         self.logout_btn.setMinimumHeight(44)
         self.logout_btn.setCursor(Qt.PointingHandCursor)
-        self.logout_btn.setIcon(make_nav_icon("logout", "#dc2626", 18))
+        self.logout_btn.setIcon(make_nav_icon("logout", "#d0e9e7", 18))
         self.logout_btn.setIconSize(QSize(18, 18))
         self.logout_btn.setStyleSheet(
-            "QPushButton#NavButton { color: #dc2626; }"
-            "QPushButton#NavButton:hover { background: #fef2f2; color: #b91c1c; }"
+            "QPushButton#NavButton { color: #e4f2f1; }"
+            "QPushButton#NavButton:hover { background: #15595c; color: #ffffff; }"
         )
         self.logout_btn.clicked.connect(self.logout_session)
         sl.addWidget(self.logout_btn)
@@ -228,23 +240,9 @@ class MainWindow(QMainWindow):
             self.doctor_header_lbl.setText("")
 
         lp = clinic.get("logo_path", "").strip()
-        if lp and os.path.exists(lp):
-            pix = QPixmap(lp)
-            if not pix.isNull():
-                self.brand_mark.setPixmap(
-                    pix.scaled(32, 32, Qt.KeepAspectRatio, Qt.SmoothTransformation)
-                )
-                self.brand_mark.setStyleSheet(
-                    "background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px;"
-                )
-                self.dashboard_page.refresh_stats()
-                return
-        self.brand_mark.setPixmap(QPixmap())
-        self.brand_mark.setText("JFC")
-        self.brand_mark.setStyleSheet(
-            "background: #0d9488; color: #ffffff; font-size: 13px; "
-            "font-weight: 800; border-radius: 8px;"
-        )
+        self.brand_mark.setPixmap(clinic_logo_pixmap(42, lp))
+        self.brand_mark.setStyleSheet("background: #ffffff; border: none;")
+        self.setWindowIcon(clinic_icon(lp))
         self.dashboard_page.refresh_stats()
 
     def switch_page(self, idx: int) -> None:
@@ -253,7 +251,7 @@ class MainWindow(QMainWindow):
         self.stack.setCurrentIndex(idx)
         for i, btn in self.menu_buttons.items():
             kind = self._menu_icon_kinds[i]
-            col = "#ffffff" if i == idx else "#475569"
+            col = "#ffffff" if i == idx else "#d0e9e7"
             btn.setIcon(make_nav_icon(kind, col, 18))
 
         if idx == 0:

@@ -1,0 +1,21 @@
+"""Bundled clinic logo, derived from the approved family-care logo artwork.
+No external image files, network access or packaging resources required.
+"""
+from __future__ import annotations
+
+import base64
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QIcon, QPixmap
+
+_LOGO_PNG = "iVBORw0KGgoAAAANSUhEUgAAAFwAAABgCAMAAACnieW8AAAAYFBMVEVdnZsBbGono5apz83T4+MSZGIJkokBZGGNtbQQl4wBZ2QAh3wAg30QmI0zgHwA//9xxLoAHBwCgnx8zcKQsbEAAAD7+/sCd3MBWFYCaWYBiYIBgnwpq5oCYV0LmI0BVlVX8e+5AAAAIHRSTlP9GPn8/eoqmP2fWyGfTf0B/Qla/WMA/fv8+/z7/Pz8LX/fNc0AAAQ4SURBVHja7dmJcps6FABQrRhwnOS9NhZCyP7/v6w2JLSwGTLTzuSmTVnK4XIlsJDB1zcG+MF/8H8Ir8pxPQG/NX05UHM9iMOmf/SzcTuGNwv0mr6G3/rlQNUBvFnBF1NfwaugiDLenIOLs/HrWlWOZ26SFuXCHMe/MXNRKLcYfx3ChbZF2mHMJrPjGC5G3C6ERXEePmIijv7tQFf0SJTvOXg1dc7Gr2IlvhUXJ5Xle3DGSirbjUMTV/NH//3f4iw1mdmqd7xdr3AMs/Qxg8M3yqIQ3vCncCuCzQVtYQGHrS1BpMfn8OtsKWib4R+XxWNWwDjaFG/nXYRQz9geHcY4pHP/EZC7Cox22OwS43OJC3x3AXbgFG7Cvb1Pj/HLTE2CfSfiZJxM8CR1oVv5CC6m9r1OmxmDIziKcJw3BT4vc+42c5xdDefhKLWc41zHUs3dTj69IORFd7D5N8W5DZvDyES9xWdWF87I3ME2ZvBpRAWwDI+roqrOQ+IhEpyXI9xF1jYR46XYhnMOsCo8wWi6KSrL6zhDANQ1eI82vk8b4lWcAV8AUk9Sl2Al8Q04IPE9BPLCAB51wa24pPieBvZCR1VTqLvfrFCgVohfXcclJfc8CLU7O45AjXENAO98u6v9n2ILLnnJ1rrCJAsFU92os+czDTF2qhSXNlxq4F4O1a27pC103aXsOnPMJ1KJSZngchLqWskMfgddnW6qx+OITh11MsfVqTupf1SUEieqt4OakLp0QumPAoirtWcB91HoKdTs4Lh0OXafw3u1tITnVSF83FcqWG136YtCaMjwNsJp4crHKDW1O7V+CClcdsnQ4tkt4iHxcup0PC0eNJ4Mir4uy/hie7gL04kDU5ZkOPcFp7okOzNXONUV/zUMA+rafAg91cl8zWm595vWVL18QH1bGPzD1vM068zY43UJ52YzQSrx4Tb32vJU0T6f8Pdcbys/F7Dp/sZGzcfqC1fhLtKVobj8xDHjL5P3UK2+zf2XPXHV3a8alaoHwNwjzdCoWX9VhDS+fBIaVILikx44u9qCR8Wt41usUDNbEhTNMy7gEz22857q6MRexL1OUruLWmSk45qs4aMOchxMPuZGe0jsFdzquMtxdyfhz8GnjW5bJxYcbu47QGOZu6GSTno+7Q24fgTG9jgIwwA9At5UO6ZEPE6j5qTuFsJgeKhAVkfNbdd8S8BrTJOknez1pto5meNx1THMInWjlYls8Vu1e6Yo4J3rN8Q04TCFH4+mgi9MQ8GkFe1b56PvA94zfnnt25YINy9YeOgD3QvzsXcC/q7S/nRfuhiYjR+oL+KTwYC6S/FjnIAOsI72RbwNNkZM5LAO+CLuxgLqCQXMdF8Gr1dlYdLyabs3MRMTBVnZ8PUv/oxeozK8xV6cboUtpUiWZXppPw5+H6qnT5/FWM365zvoH/wvwv8A3uPboDnq9J8AAAAASUVORK5CYII="
+
+
+def clinic_logo_pixmap(size: int = 64, custom_path: str = "") -> QPixmap:
+    pix = QPixmap(custom_path) if custom_path else QPixmap()
+    if pix.isNull():
+        pix.loadFromData(base64.b64decode(_LOGO_PNG), "PNG")
+    return pix.scaled(size, size, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+
+
+def clinic_icon(custom_path: str = "") -> QIcon:
+    return QIcon(clinic_logo_pixmap(96, custom_path))

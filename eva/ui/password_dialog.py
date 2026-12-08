@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 )
 
 from eva.core.config import APP_NAME
+from eva.core.branding import clinic_logo_pixmap
 from eva.core.settings import SettingsManager
 from eva.core.utils import hash_password, log_error, verify_password
 
@@ -42,8 +43,14 @@ class AppPasswordDialog(QDialog):
         layout.setContentsMargins(24, 22, 24, 20)
         layout.setSpacing(12)
 
+        logo = QLabel()
+        logo.setPixmap(clinic_logo_pixmap(72, settings.get_clinic_info().get("logo_path", "") if settings else ""))
+        logo.setAlignment(Qt.AlignCenter)
+        layout.addWidget(logo)
         brand = QLabel(clinic_name)
-        brand.setStyleSheet("font-weight: 800; font-size: 17px; color: #0f172a;")
+        brand.setAlignment(Qt.AlignCenter)
+        brand.setWordWrap(True)
+        brand.setStyleSheet("font-weight: 700; font-size: 20px; color: #124e4a;")
         layout.addWidget(brand)
 
         subtitle = QLabel("Enter clinic password to continue (Offline Mode)")
@@ -119,8 +126,14 @@ class SetPasswordDialog(QDialog):
         layout.setContentsMargins(24, 20, 24, 20)
         layout.setSpacing(10)
 
+        logo = QLabel()
+        logo.setPixmap(clinic_logo_pixmap(72, settings.get_clinic_info().get("logo_path", "")))
+        logo.setAlignment(Qt.AlignCenter)
+        layout.addWidget(logo)
         header = QLabel(clinic_name)
-        header.setStyleSheet("font-weight: 800; font-size: 16px; color: #0f172a;")
+        header.setAlignment(Qt.AlignCenter)
+        header.setWordWrap(True)
+        header.setStyleSheet("font-weight: 700; font-size: 20px; color: #124e4a;")
         layout.addWidget(header)
 
         info = QLabel(

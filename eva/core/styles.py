@@ -116,7 +116,7 @@ def generate_stylesheet(settings: SettingsManager | None = None) -> str:
     danger = theme.get("danger_color", "#dc2626")
 
     return f"""
-    * {{ outline: none; }}
+    /* Preserve native keyboard focus cues. */
 
     QMainWindow, QWidget#RootCanvas {{
         background-color: {bg};
@@ -132,10 +132,9 @@ def generate_stylesheet(settings: SettingsManager | None = None) -> str:
         background: transparent;
     }}
     QLabel#PageTitle {{
-        font-size: 20px;
+        font-size: 24px;
         font-weight: 700;
         color: {text};
-        letter-spacing: -0.2px;
     }}
     QLabel#SectionTitle {{
         font-size: 14px;
@@ -167,9 +166,21 @@ def generate_stylesheet(settings: SettingsManager | None = None) -> str:
         border-bottom: 1px solid {border};
     }}
     QFrame#Sidebar {{
-        background-color: {panel};
+        background-color: #073f42;
         border: none;
-        border-right: 1px solid {border};
+    }}
+    QLabel#SidebarLabel {{ color: #a7c9c9; font-size: 11px; font-weight: 600; }}
+    QFrame#WelcomePanel {{
+        background-color: #e9f6f3;
+        border: 1px solid #cce7e1;
+        border-radius: 12px;
+    }}
+    QLabel#WelcomeTitle {{ color: #124e4a; font-size: 23px; font-weight: 700; }}
+    QLabel#KpiValue {{ color: #124e4a; font-size: 28px; font-weight: 700; }}
+    QFrame#MedicineRow {{
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        border-radius: 8px;
     }}
 
     QPushButton {{
@@ -187,6 +198,7 @@ def generate_stylesheet(settings: SettingsManager | None = None) -> str:
         border-color: {accent};
         color: {accent_hover};
     }}
+    QPushButton:focus {{ border: 2px solid #0f766e; }}
     QPushButton:pressed {{
         background-color: #ccfbf1;
     }}
@@ -240,20 +252,21 @@ def generate_stylesheet(settings: SettingsManager | None = None) -> str:
 
     QPushButton#NavButton {{
         background: transparent;
-        color: {muted};
-        border: none;
+        color: #e4f2f1;
+        border: 1px solid transparent;
         border-radius: 8px;
         text-align: left;
-        padding: 10px 14px;
+        padding: 9px 10px;
         font-weight: 600;
         font-size: 13px;
     }}
     QPushButton#NavButton:hover {{
-        background: {accent_soft};
-        color: {accent_hover};
+        background: #15595c;
+        color: #ffffff;
     }}
+    QPushButton#NavButton:focus {{ border: 1px solid #a7e3d9; }}
     QPushButton#NavButton:checked {{
-        background: {accent};
+        background: #176f70;
         color: #ffffff;
         font-weight: 700;
     }}
@@ -325,9 +338,9 @@ def generate_stylesheet(settings: SettingsManager | None = None) -> str:
         border: none;
     }}
     QHeaderView::section {{
-        background-color: #f8fafc;
-        color: {muted};
-        padding: 8px 10px;
+        background-color: #eef5f5;
+        color: #234b4c;
+        padding: 9px 10px;
         border: none;
         border-bottom: 1.5px solid {border};
         font-weight: 700;
@@ -369,6 +382,10 @@ def generate_stylesheet(settings: SettingsManager | None = None) -> str:
     QScrollBar::handle:vertical:hover {{ background: {accent}; }}
     QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
     QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: none; }}
+    QScrollBar:horizontal {{ background: {scrollbar_track}; height: 10px; border-radius: 4px; }}
+    QScrollBar::handle:horizontal {{ background: {scrollbar_handle}; min-width: 28px; border-radius: 4px; }}
+    QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{ width: 0; }}
+    QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {{ background: none; }}
 
     QDialog {{
         background-color: {bg};

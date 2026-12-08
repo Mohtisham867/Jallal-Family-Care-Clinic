@@ -32,6 +32,7 @@ from eva import __original_author__, __version__
 from eva.core.config import APP_NAME, LOGO_DIR
 from eva.core.settings import SettingsManager
 from eva.core.utils import hash_password, log_error, verify_password
+from eva.core.branding import clinic_logo_pixmap
 
 
 class SettingsPage(QWidget):
@@ -101,7 +102,7 @@ class SettingsPage(QWidget):
 
         upload_logo_btn = QPushButton("Upload Logo...")
         upload_logo_btn.clicked.connect(self._upload_logo)
-        clear_logo_btn = QPushButton("Remove Logo")
+        clear_logo_btn = QPushButton("Use Default App Logo")
         clear_logo_btn.clicked.connect(self._clear_logo)
         lr.addWidget(self.logo_preview)
         lr.addWidget(upload_logo_btn)
@@ -218,8 +219,8 @@ class SettingsPage(QWidget):
                     pix.scaled(58, 58, Qt.KeepAspectRatio, Qt.SmoothTransformation)
                 )
                 return
-        self.logo_preview.setPixmap(QPixmap())
-        self.logo_preview.setText("No Logo")
+        self.logo_preview.setPixmap(clinic_logo_pixmap(58))
+        self.logo_preview.setToolTip("Default application logo. Upload a custom logo to include it in the printed slip.")
 
     def _upload_logo(self) -> None:
         path, _ = QFileDialog.getOpenFileName(

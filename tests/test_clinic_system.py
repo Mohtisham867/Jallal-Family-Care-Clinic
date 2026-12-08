@@ -109,6 +109,8 @@ def run_all_tests() -> None:
     ], nav_labels
     assert win.logout_btn.text().strip() == "Logout"
     assert win.windowTitle() == "Jallal Family Care Clinic"
+    assert not win.windowIcon().isNull(), "Bundled application logo is missing"
+    assert not win.brand_mark.pixmap().isNull(), "Clinic header logo is missing"
     # Verify Settings cannot disable mandatory password
     win.settings_page.cur_pwd_edit.setText("ClinicPass123!")
     win.settings_page.new_pwd_edit.setText("")

@@ -193,10 +193,11 @@ class PatientRecordsPage(QWidget):
 
         self.search_edit = QLineEdit()
         self.search_edit.setPlaceholderText("Search by Patient Name, Phone Number, or Patient ID (JFC-...)...")
-        self.search_edit.setMinimumWidth(380)
+        self.search_edit.setMinimumWidth(210)
+        self.search_edit.setClearButtonEnabled(True)
         self.search_edit.setMinimumHeight(38)
         self.search_edit.textChanged.connect(self.refresh_patients)
-        top.addWidget(self.search_edit)
+        top.addWidget(self.search_edit, 1)
 
         clear_search = QPushButton("Clear")
         clear_search.setMinimumHeight(38)
@@ -225,7 +226,7 @@ class PatientRecordsPage(QWidget):
         self.edit_patient_btn = QPushButton("Edit Patient Info")
         self.edit_patient_btn.clicked.connect(self._edit_selected_patient)
 
-        self.new_visit_btn = QPushButton("+ New Consultation for Patient")
+        self.new_visit_btn = QPushButton("+ New Visit")
         self.new_visit_btn.setObjectName("PrimaryButton")
         self.new_visit_btn.clicked.connect(self._start_new_consultation)
 
@@ -243,6 +244,8 @@ class PatientRecordsPage(QWidget):
         self.patients_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.patients_table.setAlternatingRowColors(True)
         self.patients_table.verticalHeader().setVisible(False)
+        self.patients_table.verticalHeader().setDefaultSectionSize(36)
+        self.patients_table.setShowGrid(False)
         self.patients_table.itemSelectionChanged.connect(self._on_patient_selected)
         pl.addWidget(self.patients_table, 1)
         splitter.addWidget(patients_card)
@@ -257,6 +260,7 @@ class PatientRecordsPage(QWidget):
         hh = QHBoxLayout()
         self.history_title = QLabel("Consultation History — Select a patient above")
         self.history_title.setObjectName("SectionTitle")
+        self.history_title.setWordWrap(True)
         hh.addWidget(self.history_title)
         hh.addStretch()
 
@@ -286,6 +290,8 @@ class PatientRecordsPage(QWidget):
         self.visits_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.visits_table.setAlternatingRowColors(True)
         self.visits_table.verticalHeader().setVisible(False)
+        self.visits_table.verticalHeader().setDefaultSectionSize(36)
+        self.visits_table.setShowGrid(False)
         self.visits_table.doubleClicked.connect(lambda _: self._preview_selected_visit())
         hl.addWidget(self.visits_table, 1)
         splitter.addWidget(history_card)
