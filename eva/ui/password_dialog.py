@@ -4,7 +4,6 @@ Local password-based login and lock screen dialogs.
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QDialog,
     QHBoxLayout,
@@ -17,7 +16,21 @@ from PySide6.QtWidgets import (
 
 from eva.core.config import APP_NAME
 from eva.core.settings import SettingsManager
+from eva.core.styles import clinic_mark_pixmap
 from eva.core.utils import hash_password, log_error, verify_password
+
+
+def _clinic_header(dialog: QDialog, clinic: dict) -> QHBoxLayout:
+    row = QHBoxLayout()
+    row.setSpacing(10)
+    mark = QLabel()
+    mark.setPixmap(clinic_mark_pixmap(clinic.get("logo_path", ""), 36, dialog.devicePixelRatioF()))
+    name = QLabel(clinic.get("name") or APP_NAME)
+    name.setObjectName("ClinicTitle")
+    name.setWordWrap(True)
+    row.addWidget(mark)
+    row.addWidget(name, 1)
+    return row
 
 
 class AppPasswordDialog(QDialog):
@@ -27,11 +40,8 @@ class AppPasswordDialog(QDialog):
         super().__init__(parent)
         self.expected_hash = expected_hash
         self.settings = settings
-        clinic_name = (
-            settings.get_clinic_info().get("name", APP_NAME)
-            if settings is not None
-            else APP_NAME
-        )
+        clinic = settings.get_clinic_info() if settings is not None else {}
+        clinic_name = clinic.get("name") or APP_NAME
         self.setWindowTitle(f"{clinic_name} — Login")
         self.setModal(True)
         self.setMinimumWidth(380)
@@ -42,17 +52,16 @@ class AppPasswordDialog(QDialog):
         layout.setContentsMargins(24, 22, 24, 20)
         layout.setSpacing(12)
 
-        brand = QLabel(clinic_name)
-        brand.setStyleSheet("font-weight: 800; font-size: 17px; color: #0f172a;")
-        layout.addWidget(brand)
+        layout.addLayout(_clinic_header(self, clinic))
 
-        subtitle = QLabel("Enter clinic password to continue (Offline Mode)")
+        subtitle = QLabel("Enter your clinic password to continue.")
         subtitle.setObjectName("MutedLabel")
         layout.addWidget(subtitle)
 
         self.pwd_edit = QLineEdit()
         self.pwd_edit.setEchoMode(QLineEdit.Password)
         self.pwd_edit.setPlaceholderText("Password")
+        self.pwd_edit.setAccessibleName("Clinic password")
         self.pwd_edit.setMinimumHeight(38)
         self.pwd_edit.returnPressed.connect(self.try_unlock)
         layout.addWidget(self.pwd_edit)
@@ -106,7 +115,8 @@ class SetPasswordDialog(QDialog):
     def __init__(self, settings: SettingsManager, first_run: bool = False, parent=None) -> None:
         super().__init__(parent)
         self.settings = settings
-        clinic_name = settings.get_clinic_info().get("name", APP_NAME)
+        clinic = settings.get_clinic_info()
+        clinic_name = clinic.get("name") or APP_NAME
         self.setWindowTitle(
             f"{clinic_name} — Initial Security Setup" if first_run else "Set Login Password"
         )
@@ -117,14 +127,9 @@ class SetPasswordDialog(QDialog):
         layout.setContentsMargins(24, 20, 24, 20)
         layout.setSpacing(10)
 
-        header = QLabel(clinic_name)
-        header.setStyleSheet("font-weight: 800; font-size: 16px; color: #0f172a;")
-        layout.addWidget(header)
+        layout.addLayout(_clinic_header(self, clinic))
 
-        info = QLabel(
-            "Password protection is required to protect confidential patient records.\n"
-            "Create an administrator login password to continue:"
-        )
+        info = QLabel("Create a password for this clinic computer.")
         info.setWordWrap(True)
         info.setObjectName("MutedLabel")
         layout.addWidget(info)

@@ -10,11 +10,11 @@ Design goals for multi-year clinic use:
 
 from __future__ import annotations
 
-import shutil
 import sqlite3
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import datetime
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Generator, Optional
 
 from sqlalchemy import (
@@ -25,6 +25,7 @@ from sqlalchemy import (
     Text,
     create_engine,
     event,
+    func,
     text as sa_text,
 )
 from sqlalchemy.orm import Session, declarative_base, sessionmaker
@@ -134,19 +135,19 @@ def _create_engine_for(db_path: Path):
 
 
 def safe_backup_db(dest_path: Path, src_path: Path = DB_PATH) -> None:
-    """SQLite online backup API — safe while the app is running."""
+    """Publish a complete SQLite snapshot while retaining any previous copy on failure."""
     dest_path.parent.mkdir(parents=True, exist_ok=True)
     if not src_path.exists():
         raise FileNotFoundError(f"Database file not found: {src_path}")
-    try:
-        src = sqlite3.connect(str(src_path), timeout=30)
-        dst = sqlite3.connect(str(dest_path))
-        with dst:
+    with TemporaryDirectory(prefix=".clinic-backup-", dir=dest_path.parent) as directory:
+        snapshot = Path(directory) / "snapshot.db"
+        source_uri = f"{src_path.resolve().as_uri()}?mode=ro"
+        with (
+            closing(sqlite3.connect(source_uri, uri=True, timeout=30)) as src,
+            closing(sqlite3.connect(snapshot)) as dst,
+        ):
             src.backup(dst)
-        dst.close()
-        src.close()
-    except Exception:
-        shutil.copy2(src_path, dest_path)
+        snapshot.replace(dest_path)
 
 
 def _adopt_legacy_database_if_needed() -> None:
@@ -287,31 +288,20 @@ def run_migrations(target_engine=None) -> None:
         )
         if unlinked:
             for rec in unlinked:
-                pname = (rec.patient_name or "").strip() or "Unknown Patient"
+                pname = (rec.patient_name or "").strip()
                 phone = (rec.phone or "").strip()
-                patient = None
-                if phone:
-                    patient = (
-                        session.query(Patient)
-                        .filter(Patient.full_name.ilike(pname), Patient.phone == phone)
-                        .first()
-                    )
-                if patient is None:
-                    patient = (
-                        session.query(Patient)
-                        .filter(Patient.full_name.ilike(pname))
-                        .first()
-                    )
+                cnic = (rec.cnic or "").strip()
+                patient = _match_legacy_patient(session, pname, phone, cnic, rec.patient_uid)
                 if patient is None:
                     new_uid = generate_next_patient_id(session)
                     now_iso = datetime.now().isoformat()
                     patient = Patient(
                         patient_id=new_uid,
-                        full_name=pname,
+                        full_name=pname or "Unknown Patient",
                         age_value=rec.age,
                         age_unit=rec.age_unit or "Years",
                         gender=(rec.gender or "Male") or "Male",
-                        cnic=rec.cnic or "",
+                        cnic=cnic,
                         phone=phone,
                         address=rec.address or "",
                         blood_group=rec.blood_group or "",
@@ -321,13 +311,27 @@ def run_migrations(target_engine=None) -> None:
                     session.add(patient)
                     session.flush()
                 rec.patient_db_id = patient.id
-                if not rec.patient_uid:
-                    rec.patient_uid = patient.patient_id
+                rec.patient_uid = patient.patient_id
             session.commit()
     except Exception:
         session.rollback()
     finally:
         session.close()
+
+
+def _match_legacy_patient(session: Session, name: str, phone: str, cnic: str, uid: str) -> Patient | None:
+    # A name alone cannot identify a patient, including when a supplied phone differs.
+    if not name or not (uid or cnic or phone):
+        return None
+    query = session.query(Patient).filter(func.lower(Patient.full_name) == name.lower())
+    if uid:
+        query = query.filter(Patient.patient_id == uid)
+    elif cnic:
+        query = query.filter(Patient.cnic == cnic)
+    else:
+        query = query.filter(Patient.phone == phone)
+    matches = query.limit(2).all()
+    return matches[0] if len(matches) == 1 else None
 
 
 def generate_next_patient_id(session: Session) -> str:

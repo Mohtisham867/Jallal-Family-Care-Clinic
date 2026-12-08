@@ -16,6 +16,9 @@ from PySide6.QtCore import QStandardPaths
 
 APP_NAME = "Jallal Family Care Clinic"
 APP_DIR_NAME = "JallalFamilyCareClinic"
+ASSETS_DIR = Path(__file__).resolve().parents[1] / "assets"
+CLINIC_MARK = ASSETS_DIR / "clinic-mark.png"
+APP_ICON = ASSETS_DIR / "clinic.ico"
 
 
 def _resolve_data_dir() -> Path:

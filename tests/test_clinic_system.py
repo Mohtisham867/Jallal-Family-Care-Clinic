@@ -11,6 +11,7 @@ import sqlite3
 import sys
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
 
 # Isolate APPDATA and ensure project root is importable before importing eva modules
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -20,12 +21,12 @@ _TMP_ROOT = Path(tempfile.mkdtemp(prefix="jfc_qa_"))
 os.environ["APPDATA"] = str(_TMP_ROOT)
 
 from PySide6.QtCore import QDate
-from PySide6.QtWidgets import QApplication, QDialog
+from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
 
 from sqlalchemy import create_engine
 from sqlalchemy.exc import IntegrityError
 
-from eva.core.config import APP_NAME, BACKUP_DIR, DATA_DIR, DB_PATH
+from eva.core.config import APP_NAME, BACKUP_DIR, DATA_DIR, DB_PATH, DRAFT_PATH
 from eva.core.database import (
     Patient,
     PrescriptionRecord,
@@ -49,6 +50,7 @@ from eva.core.utils import (
     InvalidBackupError,
     PasswordRequiredError,
     WrongPasswordError,
+    auto_backup_to,
     backup_database_to,
     hash_password,
     restore_backup_file,
@@ -99,6 +101,9 @@ def run_all_tests() -> None:
     # 3. MainWindow initialization & 6 sidebar items (Dashboard, New Consultation,
     #    Patient Records, Settings, Backup & Restore, Logout)
     win = MainWindow(settings)
+    win.resize(1280, 720)
+    win.show()
+    app.processEvents()
     nav_labels = [btn.text().replace("&&", "&").strip() for btn in win.menu_buttons.values()]
     assert nav_labels == [
         "Dashboard",
@@ -109,6 +114,19 @@ def run_all_tests() -> None:
     ], nav_labels
     assert win.logout_btn.text().strip() == "Logout"
     assert win.windowTitle() == "Jallal Family Care Clinic"
+    assert not win.windowIcon().isNull() and not win.brand_mark.pixmap().isNull()
+    win.sidebar_toggle.click()
+    assert win.sidebar.width() < 70 and settings.get("sidebar_collapsed") is True
+    assert all(not btn.text() and btn.accessibleName() for btn in win.menu_buttons.values())
+    win.menu_buttons[1].click()
+    assert win.stack.currentWidget() is win.prescription_page
+    win.resize(910, 487)
+    app.processEvents()
+    assert win.width() == 910 and win.height() == 487
+    assert win.prescription_page.form_scroll.horizontalScrollBar().maximum() == 0
+    assert win.prescription_page.save_print_btn.isVisible()
+    win.sidebar_toggle.click()
+    assert win.sidebar.width() > 180 and settings.get("sidebar_collapsed") is False
     # Verify Settings cannot disable mandatory password
     win.settings_page.cur_pwd_edit.setText("ClinicPass123!")
     win.settings_page.new_pwd_edit.setText("")
@@ -304,16 +322,28 @@ def run_all_tests() -> None:
     assert len(preview_dlg.page_pixmaps) >= 2
     print("[PASS] 8. Prescription slip layout, A4/A5 pagination, Print Preview & PDF export")
 
-    # 9. Draft save & recovery
+    # 9. Draft survives a new window, and loading a different patient asks first.
     cp.start_new_patient(confirm=False)
     cp.full_name_edit.setText("Draft Recovery Patient")
     cp.diagnosis_edit.setPlainText("Migraine")
     cp.save_draft()
-    from eva.core.config import DRAFT_PATH
     assert DRAFT_PATH.exists()
-    cp.clear_draft()
+    reopened = MainWindow(SettingsManager())
+    assert DRAFT_PATH.exists()
+    recovered = reopened.prescription_page
+    with patch.object(QMessageBox, "question", return_value=QMessageBox.Yes):
+        assert recovered.load_draft_if_exists()
+    assert recovered.full_name_edit.text() == "Draft Recovery Patient"
+    assert recovered.diagnosis_edit.toPlainText() == "Migraine"
+    with patch.object(QMessageBox, "question", return_value=QMessageBox.Cancel):
+        assert not recovered.load_patient(p1_db_id)
+    assert recovered.diagnosis_edit.toPlainText() == "Migraine"
+    with patch.object(QMessageBox, "question", return_value=QMessageBox.Discard):
+        assert recovered.load_patient(p1_db_id)
+    assert recovered.full_name_edit.text() == "Amina Tariq"
     assert not DRAFT_PATH.exists()
-    print("[PASS] 9. Consultation draft save & clear")
+    cp.start_new_patient()
+    print("[PASS] 9. Restart draft recovery and confirmation before switching patients")
 
     # 10. AES-256-GCM Password-protected Backup & Safe Restoration
     bak_dir = _TMP_ROOT / "user_backups"
@@ -395,7 +425,8 @@ def run_all_tests() -> None:
             vital_spo2 VARCHAR,
             drugs_json TEXT,
             created_at VARCHAR,
-            file_path VARCHAR
+            file_path VARCHAR,
+            phone VARCHAR
         )
         """
     )
@@ -417,6 +448,14 @@ def run_all_tests() -> None:
             "",
         ),
     )
+    conn.executemany(
+        "INSERT INTO prescriptions (patient_name, phone, diagnosis) VALUES (?, ?, ?)",
+        [
+            ("Shared QA Name", "0300-0000001", "First patient"),
+            ("Shared QA Name", "0300-0000002", "Second patient"),
+            ("Shared QA Name", "0300-0000001", "First patient's follow-up"),
+        ],
+    )
     conn.commit()
     conn.close()
 
@@ -425,14 +464,42 @@ def run_all_tests() -> None:
     leg_engine.dispose()
 
     conn = sqlite3.connect(str(legacy_db))
-    p_rows = conn.execute("SELECT patient_id, full_name FROM patients").fetchall()
-    rx_rows = conn.execute("SELECT patient_uid, patient_name, diagnosis FROM prescriptions").fetchall()
+    p_rows = conn.execute("SELECT patient_id, full_name FROM patients ORDER BY id").fetchall()
+    rx_rows = conn.execute("SELECT patient_uid, patient_name, diagnosis FROM prescriptions ORDER BY id").fetchall()
     conn.close()
-    assert len(p_rows) == 1 and p_rows[0] == ("JFC-1001", "Legacy Patient"), p_rows
-    assert len(rx_rows) == 1 and rx_rows[0][0] == "JFC-1001", rx_rows
-    print("[PASS] 11. Legacy EVA database safe schema migration")
+    assert len(p_rows) == 3 and p_rows[0] == ("JFC-1001", "Legacy Patient"), p_rows
+    assert [row[0] for row in rx_rows] == ["JFC-1001", "JFC-1002", "JFC-1003", "JFC-1002"], rx_rows
+    print("[PASS] 11. Legacy database migration preserves distinct patients with the same name")
 
-    print("\nALL 11 QA TEST SUITES PASSED! Temp artifacts:", _TMP_ROOT)
+    # 12. A failed save leaves the new-patient form ready to retry.
+    cp.start_new_patient()
+    cp.full_name_edit.setText("Retry QA Patient")
+    session = SessionLocal()
+    with (
+        patch("eva.ui.prescription_page.SessionLocal", return_value=session),
+        patch.object(session, "commit", side_effect=OSError("simulated write failure")),
+        patch.object(QMessageBox, "critical"),
+    ):
+        assert cp._save_to_database() is None
+    assert cp.active_patient_db_id is None
+    assert cp.full_name_edit.text() == "Retry QA Patient"
+    assert cp._save_to_database() is not None
+    print("[PASS] 12. Consultation save can be retried after rollback")
+
+    # 13. A failed replacement must keep the last usable automatic backup.
+    previous_backup = Path(auto_backup_to(str(bak_dir)))
+    previous_data = previous_backup.read_bytes()
+    with patch.object(Path, "replace", side_effect=OSError("simulated replacement failure")):
+        try:
+            auto_backup_to(str(bak_dir))
+        except OSError:
+            pass
+        else:
+            raise AssertionError("Automatic backup should report the write failure")
+    assert previous_backup.read_bytes() == previous_data
+    print("[PASS] 13. Failed automatic backup leaves the previous copy intact")
+
+    print("\nALL 13 QA TEST SUITES PASSED! Temp artifacts:", _TMP_ROOT)
 
 
 if __name__ == "__main__":

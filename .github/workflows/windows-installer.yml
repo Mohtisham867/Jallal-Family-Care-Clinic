@@ -21,15 +21,20 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: python tests/test_clinic_system.py
       - name: Package application
-        run: python -m PyInstaller --noconfirm --clean --windowed --onedir --name JallalFamilyCareClinic run_eva.py
+        run: >-
+          python -m PyInstaller --noconfirm --clean --windowed --onedir
+          --name JallalFamilyCareClinic --icon eva/assets/clinic.ico
+          --add-data "eva/assets:eva/assets" run_eva.py
       - name: Create installer
         shell: pwsh
         run: |
-          @'
+          $version = python -c "from eva import __version__; print(__version__)"
+          $iss = @'
           [Setup]
           AppId={{6EE87365-5088-43D1-9FB3-5324FD42A288}
           AppName=Jallal Family Care Clinic
-          AppVersion=0.1.0
+          AppVersion=CLINIC_VERSION
+          VersionInfoVersion=CLINIC_VERSION.0
           AppPublisher=Jallal Family Care Clinic
           DefaultDirName={localappdata}\Programs\JallalFamilyCareClinic
           DefaultGroupName=Jallal Family Care Clinic
@@ -41,31 +46,44 @@ jobs:
           Compression=lzma2
           SolidCompression=yes
           WizardStyle=modern
+          SetupIconFile=eva\assets\clinic.ico
           UninstallDisplayIcon={app}\JallalFamilyCareClinic.exe
           [Files]
           Source: "dist\JallalFamilyCareClinic\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
           [Icons]
-          Name: "{group}\Jallal Family Care Clinic"; Filename: "{app}\JallalFamilyCareClinic.exe"
-          Name: "{autodesktop}\Jallal Family Care Clinic"; Filename: "{app}\JallalFamilyCareClinic.exe"
+          Name: "{group}\Jallal Family Care Clinic"; Filename: "{app}\JallalFamilyCareClinic.exe"; WorkingDir: "{app}"
+          Name: "{autodesktop}\Jallal Family Care Clinic"; Filename: "{app}\JallalFamilyCareClinic.exe"; WorkingDir: "{app}"
           [Run]
           Filename: "{app}\JallalFamilyCareClinic.exe"; Description: "Open Jallal Family Care Clinic"; Flags: nowait postinstall skipifsilent
-          '@ | Set-Content -Encoding utf8 clinic.iss
+          '@
+          $iss.Replace("CLINIC_VERSION", $version) | Set-Content -Encoding utf8 clinic.iss
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" clinic.iss
           if ($LASTEXITCODE -ne 0) { throw "Installer compilation failed" }
       - name: Verify installation and app startup
         shell: pwsh
         run: |
           $installDir = Join-Path $env:RUNNER_TEMP "clinic-installed"
-          $setup = Start-Process -FilePath "installer\Jallal-Family-Care-Clinic-Setup.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DIR=$installDir" -Wait -PassThru
-          if ($setup.ExitCode -ne 0) { throw "Installation failed" }
           $env:APPDATA = Join-Path $env:RUNNER_TEMP "clinic-smoke-data"
+          function Install-Clinic {
+            $setup = Start-Process -FilePath "installer\Jallal-Family-Care-Clinic-Setup.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DIR=$installDir" -Wait -PassThru
+            if ($setup.ExitCode -ne 0) { throw "Installation failed: $($setup.ExitCode)" }
+          }
+          Install-Clinic
+          foreach ($file in @("clinic-mark.png", "clinic.ico", "chevron-down.png")) {
+            if (!(Test-Path "$installDir\_internal\eva\assets\$file")) { throw "Missing packaged asset: $file" }
+          }
           $env:QT_QPA_PLATFORM = "offscreen"
           $exe = Join-Path $installDir "JallalFamilyCareClinic.exe"
           $app = Start-Process -FilePath $exe -PassThru
           Start-Sleep -Seconds 10
           if ($app.HasExited) { throw "Installed application exited unexpectedly: $($app.ExitCode)" }
-          if (!(Test-Path "$env:APPDATA\JallalFamilyCareClinic\clinic.db")) { throw "Application database was not initialized" }
-          Stop-Process -Id $app.Id -Force
+          Stop-Process -Id $app.Id -Force -ErrorAction Stop
+          $dataDir = Join-Path $env:APPDATA "JallalFamilyCareClinic"
+          $dataFiles = @("clinic.db", "settings.json") | ForEach-Object { Join-Path $dataDir $_ }
+          $before = @($dataFiles | ForEach-Object { (Get-FileHash -LiteralPath $_).Hash })
+          Install-Clinic
+          $after = @($dataFiles | ForEach-Object { (Get-FileHash -LiteralPath $_).Hash })
+          if (Compare-Object $before $after) { throw "Reinstall changed existing clinic data" }
           Get-FileHash "installer\Jallal-Family-Care-Clinic-Setup.exe" -Algorithm SHA256 | Format-List
       - uses: actions/upload-artifact@v4
         with:

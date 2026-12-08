@@ -5,7 +5,7 @@ Startup sequence:
 1. Initialize QApplication with clinic organization/application metadata.
 2. Install global exception hook and NoScrollFilter.
 3. Load settings and apply clean clinical teal/white stylesheet.
-4. Optional local password login gate (when configured).
+4. Local password setup or login.
 5. Launch MainWindow and recover unsaved consultation draft if present.
 """
 
@@ -13,9 +13,10 @@ from __future__ import annotations
 
 import sys
 
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
-from eva.core.config import APP_NAME
+from eva.core.config import APP_ICON, APP_NAME
 from eva.core.settings import SettingsManager
 from eva.core.styles import generate_stylesheet
 from eva.core.utils import global_exception_hook
@@ -29,6 +30,7 @@ def main() -> None:
     sys.excepthook = global_exception_hook
     app.setOrganizationName("JallalFamilyCareClinic")
     app.setApplicationName(APP_NAME)
+    app.setWindowIcon(QIcon(str(APP_ICON)))
     app.setStyle("Fusion")
 
     no_scroll_filter = NoScrollFilter(app)
@@ -42,8 +44,8 @@ def main() -> None:
 
     window = MainWindow(settings)
     window.show()
-    if hasattr(window, "prescription_page"):
-        window.prescription_page.load_draft_if_exists()
+    if window.prescription_page.load_draft_if_exists():
+        window.switch_page(1)
     sys.exit(app.exec())
 
 

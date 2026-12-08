@@ -63,8 +63,8 @@ class BackupPage(QWidget):
 
         content = QWidget()
         layout = QVBoxLayout(content)
-        layout.setContentsMargins(24, 20, 24, 24)
-        layout.setSpacing(16)
+        layout.setContentsMargins(18, 14, 18, 14)
+        layout.setSpacing(10)
 
         title = QLabel("Backup & Restore")
         title.setObjectName("PageTitle")
@@ -77,8 +77,7 @@ class BackupPage(QWidget):
         bf.setSpacing(10)
 
         hint = QLabel(
-            "Protect patient confidentiality with an AES-256-GCM password-encrypted backup (.jfcbak). "
-            "Backups are created safely using SQLite's online backup API."
+            "Keep the backup password somewhere safe. You will need it to restore this file."
         )
         hint.setWordWrap(True)
         hint.setObjectName("MutedLabel")
@@ -93,12 +92,12 @@ class BackupPage(QWidget):
         self.bak_pwd_confirm.setPlaceholderText("Confirm backup password")
 
         btn_row = QHBoxLayout()
-        enc_bak_btn = QPushButton("Create Password-Protected Backup...")
+        enc_bak_btn = QPushButton("Create Encrypted Backup…")
         enc_bak_btn.setObjectName("PrimaryButton")
         enc_bak_btn.setMinimumHeight(38)
         enc_bak_btn.clicked.connect(self._create_encrypted_backup_dialog)
 
-        plain_bak_btn = QPushButton("Export Unencrypted (.db)...")
+        plain_bak_btn = QPushButton("Export Unencrypted…")
         plain_bak_btn.setMinimumHeight(38)
         plain_bak_btn.clicked.connect(self._create_plain_backup_dialog)
 
@@ -108,7 +107,7 @@ class BackupPage(QWidget):
 
         bf.addRow("Backup Password:", self.bak_pwd_edit)
         bf.addRow("Confirm Password:", self.bak_pwd_confirm)
-        bf.addRow("", btn_row)
+        bf.addRow(btn_row)
         bak_group.setLayout(bf)
         layout.addWidget(bak_group)
 
@@ -177,12 +176,13 @@ class BackupPage(QWidget):
         af.addRow("Destination Folder:", folder_wrap)
         af.addRow("Backup Interval:", self.auto_interval_spin)
         af.addRow("Last Auto-Backup:", self.last_backup_lbl)
-        af.addRow("", auto_btns)
+        af.addRow(auto_btns)
         auto_group.setLayout(af)
         layout.addWidget(auto_group)
 
         # ----- 4. Local Safety Backups -----
-        hist_group = QGroupBox(f"Automatic Pre-Migration && Safety Backups ({BACKUP_DIR})")
+        hist_group = QGroupBox("Local safety backups")
+        hist_group.setToolTip(str(BACKUP_DIR))
         hl = QVBoxLayout(hist_group)
         hl.setContentsMargins(16, 18, 16, 14)
         self.safety_list = QListWidget()
@@ -194,6 +194,12 @@ class BackupPage(QWidget):
         scroll.setWidget(content)
 
     def refresh_backup_list(self) -> None:
+        last_backup = self.settings.get("auto_backup", {}).get("last_backup")
+        try:
+            label = datetime.fromisoformat(last_backup).strftime("%d %b %Y, %H:%M") if last_backup else "Never"
+        except ValueError:
+            label = "Never"
+        self.last_backup_lbl.setText(label)
         self.safety_list.clear()
         if BACKUP_DIR.exists():
             files = sorted(
@@ -330,7 +336,7 @@ class BackupPage(QWidget):
             ab = self.settings.get("auto_backup", {})
             ab["last_backup"] = now_str
             self.settings.set("auto_backup", ab)
-            self.last_backup_lbl.setText(now_str)
+            self.refresh_backup_list()
             QMessageBox.information(self, "Auto-Backup Complete", f"Saved to:\n{saved}")
         except Exception as e:
             log_error("_run_auto_backup_now failed", e)

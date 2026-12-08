@@ -243,16 +243,7 @@ def backup_database_to(dest_folder: str, password: Optional[str] = None) -> str:
 
 
 def auto_backup_to(dest_folder: str) -> str:
-    if not DB_PATH.exists():
-        raise FileNotFoundError("No database file found to back up.")
-    dest_dir = Path(dest_folder)
-    dest_dir.mkdir(parents=True, exist_ok=True)
-    for old_file in dest_dir.glob("jfc_auto_backup*.db"):
-        try:
-            old_file.unlink()
-        except Exception:
-            pass
-    dest_path = dest_dir / "jfc_auto_backup.db"
+    dest_path = Path(dest_folder) / "jfc_auto_backup.db"
     create_plain_backup(dest_path)
     return str(dest_path)
 

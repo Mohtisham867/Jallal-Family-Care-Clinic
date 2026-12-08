@@ -1,5 +1,5 @@
 """
-Main application window: clean clinic header, fixed sidebar navigation
+Main application window: clinic branding, collapsible sidebar navigation
 (Dashboard, New Consultation, Patient Records, Settings, Backup & Restore, Logout),
 stacked pages, and auto-backup timer.
 """
@@ -10,7 +10,7 @@ import os
 from datetime import datetime, timedelta
 
 from PySide6.QtCore import QSize, Qt, QTimer
-from PySide6.QtGui import QPixmap
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QApplication,
     QButtonGroup,
@@ -26,9 +26,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from eva.core.config import APP_NAME
+from eva.core.config import APP_ICON, APP_NAME
 from eva.core.settings import SettingsManager
-from eva.core.styles import make_nav_icon
+from eva.core.styles import clinic_mark_pixmap, make_nav_icon
 from eva.core.utils import auto_backup_to, log_error
 from eva.ui.backup_page import BackupPage
 from eva.ui.dashboard_page import DashboardPage
@@ -42,9 +42,15 @@ class MainWindow(QMainWindow):
     def __init__(self, settings: SettingsManager) -> None:
         super().__init__()
         self.settings = settings
-        self.setMinimumSize(1180, 760)
+        self._sidebar_preference = settings.get("sidebar_collapsed")
+        self._sidebar_collapsed = None
+        self.setWindowIcon(QIcon(str(APP_ICON)))
+        self.setMinimumSize(850, 460)
         self._setup_ui()
         self.refresh_branding()
+        available = self.screen().availableGeometry()
+        self.resize(min(1350, available.width() - 24), min(880, available.height() - 36))
+        self._update_sidebar()
 
         self.auto_backup_timer = QTimer(self)
         self.auto_backup_timer.timeout.connect(self.check_auto_backup)
@@ -85,58 +91,55 @@ class MainWindow(QMainWindow):
         main_layout.setContentsMargins(0, 0, 0, 0)
         main_layout.setSpacing(0)
 
-        # ── Slim clinical header ───────────────────────────────────
         self.header = QFrame()
         self.header.setObjectName("AppHeader")
-        self.header.setFixedHeight(60)
+        self.header.setFixedHeight(58)
         hl = QHBoxLayout(self.header)
-        hl.setContentsMargins(20, 0, 20, 0)
+        hl.setContentsMargins(14, 0, 18, 0)
         hl.setSpacing(12)
 
-        self.brand_mark = QLabel("JFC")
+        self.sidebar_toggle = QPushButton()
+        self.sidebar_toggle.setObjectName("SidebarToggle")
+        self.sidebar_toggle.setFixedSize(34, 34)
+        self.sidebar_toggle.setIcon(make_nav_icon("sidebar", size=21))
+        self.sidebar_toggle.setIconSize(QSize(21, 21))
+        self.sidebar_toggle.setShortcut("Ctrl+Shift+M")
+        self.sidebar_toggle.setCursor(Qt.PointingHandCursor)
+        self.sidebar_toggle.clicked.connect(self._toggle_sidebar)
+        hl.addWidget(self.sidebar_toggle)
+
+        self.brand_mark = QLabel()
         self.brand_mark.setFixedSize(36, 36)
         self.brand_mark.setAlignment(Qt.AlignCenter)
-        self.brand_mark.setStyleSheet(
-            "background: #0d9488; color: #ffffff; font-size: 13px; "
-            "font-weight: 800; border-radius: 8px;"
-        )
         hl.addWidget(self.brand_mark)
 
-        brand_col = QVBoxLayout()
-        brand_col.setSpacing(1)
-        brand_col.setContentsMargins(0, 0, 0, 0)
         self.brand_title = QLabel(APP_NAME)
-        self.brand_title.setStyleSheet(
-            "font-size: 16px; font-weight: 800; color: #0f172a;"
-        )
-        self.brand_sub = QLabel("Offline Medical Clinic & Prescription System")
-        self.brand_sub.setObjectName("MutedLabel")
-        brand_col.addWidget(self.brand_title)
-        brand_col.addWidget(self.brand_sub)
-        hl.addLayout(brand_col)
-        hl.addStretch()
+        self.brand_title.setObjectName("ClinicTitle")
+        self.brand_title.setTextFormat(Qt.PlainText)
+        self.brand_title.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        hl.addWidget(self.brand_title, 1)
 
         self.doctor_header_lbl = QLabel("")
         self.doctor_header_lbl.setObjectName("MutedLabel")
+        self.doctor_header_lbl.setTextFormat(Qt.PlainText)
+        self.doctor_header_lbl.setMaximumWidth(240)
         hl.addWidget(self.doctor_header_lbl)
 
-        offline_badge = QLabel("Offline Local Mode")
-        offline_badge.setObjectName("BadgeLabel")
+        offline_badge = QLabel("●  Offline mode")
+        offline_badge.setObjectName("WorkspaceStatus")
         offline_badge.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         hl.addWidget(offline_badge, 0, Qt.AlignVCenter)
         main_layout.addWidget(self.header)
 
-        # ── Body: fixed sidebar + stacked pages ───────────────────
         body = QHBoxLayout()
         body.setContentsMargins(0, 0, 0, 0)
         body.setSpacing(0)
 
         self.sidebar = QFrame()
         self.sidebar.setObjectName("Sidebar")
-        self.sidebar.setFixedWidth(220)
         sl = QVBoxLayout(self.sidebar)
-        sl.setContentsMargins(12, 16, 12, 14)
-        sl.setSpacing(4)
+        sl.setContentsMargins(9, 14, 9, 12)
+        sl.setSpacing(5)
 
         self.btn_group = QButtonGroup(self)
         self.btn_group.setExclusive(True)
@@ -150,35 +153,38 @@ class MainWindow(QMainWindow):
         ]
 
         self.menu_buttons = {}
-        self._menu_icon_kinds = {}
+        self._menu_labels = {}
         for label, icon_kind, idx in menu_items:
-            btn = QPushButton("  " + label)
+            btn = QPushButton(label)
             btn.setObjectName("NavButton")
             btn.setCheckable(True)
-            btn.setMinimumHeight(44)
+            btn.setMinimumHeight(40)
             btn.setCursor(Qt.PointingHandCursor)
-            btn.setIcon(make_nav_icon(icon_kind, "#475569", 18))
-            btn.setIconSize(QSize(18, 18))
+            icon = make_nav_icon(icon_kind, "#475569")
+            icon.addPixmap(make_nav_icon(icon_kind, "#0f766e").pixmap(40), QIcon.Normal, QIcon.On)
+            btn.setIcon(icon)
+            btn.setIconSize(QSize(20, 20))
+            btn.setAccessibleName(label.replace("&&", "&"))
+            btn.setToolTip(btn.accessibleName())
             btn.clicked.connect(lambda _checked, i=idx: self.switch_page(i))
             self.btn_group.addButton(btn, idx)
             sl.addWidget(btn)
             self.menu_buttons[idx] = btn
-            self._menu_icon_kinds[idx] = icon_kind
+            self._menu_labels[btn] = label
 
         sl.addStretch()
 
-        self.logout_btn = QPushButton("  Logout")
-        self.logout_btn.setObjectName("NavButton")
-        self.logout_btn.setMinimumHeight(44)
+        self.logout_btn = QPushButton("Logout")
+        self.logout_btn.setObjectName("LogoutButton")
+        self.logout_btn.setMinimumHeight(40)
         self.logout_btn.setCursor(Qt.PointingHandCursor)
-        self.logout_btn.setIcon(make_nav_icon("logout", "#dc2626", 18))
-        self.logout_btn.setIconSize(QSize(18, 18))
-        self.logout_btn.setStyleSheet(
-            "QPushButton#NavButton { color: #dc2626; }"
-            "QPushButton#NavButton:hover { background: #fef2f2; color: #b91c1c; }"
-        )
+        self.logout_btn.setIcon(make_nav_icon("logout", "#b91c1c"))
+        self.logout_btn.setIconSize(QSize(20, 20))
+        self.logout_btn.setAccessibleName("Logout")
+        self.logout_btn.setToolTip("Logout")
         self.logout_btn.clicked.connect(self.logout_session)
         sl.addWidget(self.logout_btn)
+        self._menu_labels[self.logout_btn] = "Logout"
 
         body.addWidget(self.sidebar)
 
@@ -209,8 +215,34 @@ class MainWindow(QMainWindow):
         self.backup_page.database_restored.connect(self._on_database_restored)
 
         # Default to Dashboard
-        self.menu_buttons[0].setChecked(True)
         self.switch_page(0)
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._update_sidebar()
+
+    def _toggle_sidebar(self) -> None:
+        self._sidebar_preference = not self._sidebar_collapsed
+        self._update_sidebar()
+        try:
+            self.settings.set("sidebar_collapsed", self._sidebar_preference)
+        except OSError as exc:
+            log_error("Could not save sidebar preference", exc)
+
+    def _update_sidebar(self) -> None:
+        compact = self._sidebar_preference if self._sidebar_preference is not None else self.width() < 1100
+        if compact == self._sidebar_collapsed:
+            return
+        self._sidebar_collapsed = compact
+        self.sidebar.setFixedWidth(62 if compact else 198)
+        for button, label in self._menu_labels.items():
+            button.setText("" if compact else label)
+            button.setProperty("compact", compact)
+            button.style().unpolish(button)
+            button.style().polish(button)
+        action = "Expand sidebar" if compact else "Collapse sidebar"
+        self.sidebar_toggle.setAccessibleName(action)
+        self.sidebar_toggle.setToolTip(f"{action} (Ctrl+Shift+M)")
 
     def refresh_branding(self) -> None:
         clinic = self.settings.get_clinic_info()
@@ -220,44 +252,25 @@ class MainWindow(QMainWindow):
 
         doc = clinic.get("doctor_name", "").strip()
         qual = clinic.get("qualifications", "").strip()
-        if doc and qual:
-            self.doctor_header_lbl.setText(f"{doc} ({qual})")
-        elif doc:
-            self.doctor_header_lbl.setText(doc)
-        else:
-            self.doctor_header_lbl.setText("")
-
-        lp = clinic.get("logo_path", "").strip()
-        if lp and os.path.exists(lp):
-            pix = QPixmap(lp)
-            if not pix.isNull():
-                self.brand_mark.setPixmap(
-                    pix.scaled(32, 32, Qt.KeepAspectRatio, Qt.SmoothTransformation)
-                )
-                self.brand_mark.setStyleSheet(
-                    "background: #ffffff; border: 1px solid #e2e8f0; border-radius: 8px;"
-                )
-                self.dashboard_page.refresh_stats()
-                return
-        self.brand_mark.setPixmap(QPixmap())
-        self.brand_mark.setText("JFC")
-        self.brand_mark.setStyleSheet(
-            "background: #0d9488; color: #ffffff; font-size: 13px; "
-            "font-weight: 800; border-radius: 8px;"
+        physician = f"{doc} ({qual})" if doc and qual else doc
+        self.doctor_header_lbl.setText(physician)
+        self.doctor_header_lbl.setToolTip(physician)
+        self.doctor_header_lbl.setVisible(bool(physician))
+        self.brand_mark.setPixmap(
+            clinic_mark_pixmap(clinic.get("logo_path", ""), 36, self.devicePixelRatioF())
         )
         self.dashboard_page.refresh_stats()
 
     def switch_page(self, idx: int) -> None:
-        if idx in self.menu_buttons:
-            self.menu_buttons[idx].setChecked(True)
+        if idx not in self.menu_buttons:
+            return
+        self.menu_buttons[idx].setChecked(True)
         self.stack.setCurrentIndex(idx)
-        for i, btn in self.menu_buttons.items():
-            kind = self._menu_icon_kinds[i]
-            col = "#ffffff" if i == idx else "#475569"
-            btn.setIcon(make_nav_icon(kind, col, 18))
 
         if idx == 0:
             self.dashboard_page.refresh_stats()
+        elif idx == 1 and not self.prescription_page.full_name_edit.text().strip():
+            self.prescription_page.full_name_edit.setFocus(Qt.OtherFocusReason)
         elif idx == 2:
             self.patient_records_page.refresh_patients()
         elif idx == 4:

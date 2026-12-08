@@ -19,10 +19,8 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDateEdit,
     QDialog,
-    QFormLayout,
     QFrame,
     QGridLayout,
-    QGroupBox,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -31,7 +29,6 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
-    QSizePolicy,
     QSpinBox,
     QTableWidget,
     QTableWidgetItem,
@@ -60,6 +57,57 @@ from eva.core.settings import SettingsManager
 from eva.core.slip_renderer import MedicationLine, SlipData, print_slip_via_dialog
 from eva.core.utils import log_error
 from eva.ui.slip_preview import SlipPreviewDialog
+
+
+MEDICATION_COLUMNS = (
+    ("Form", 78, 1),
+    ("Medicine name *", 110, 3),
+    ("Dose", 65, 1),
+    ("Frequency", 73, 1),
+    ("Duration", 75, 1),
+    ("Notes", 87, 2),
+    ("", 30, 0),
+)
+
+
+def _medication_grid() -> QGridLayout:
+    grid = QGridLayout()
+    grid.setContentsMargins(7, 0, 7, 0)
+    grid.setSpacing(6)
+    for column, (_, width, stretch) in enumerate(MEDICATION_COLUMNS):
+        grid.setColumnMinimumWidth(column, width)
+        grid.setColumnStretch(column, stretch)
+    return grid
+
+
+def _form_label(text: str, field: QWidget | None = None) -> QLabel:
+    label = QLabel(text)
+    label.setObjectName("FormLabel")
+    if field is not None:
+        label.setBuddy(field)
+        if not field.accessibleName():
+            field.setAccessibleName(text.rstrip(" *"))
+    return label
+
+
+def _section_card(
+    title: str, fields: QGridLayout | QVBoxLayout, heading_action: QHBoxLayout | None = None,
+) -> QFrame:
+    card = QFrame()
+    card.setObjectName("CardPanel")
+    layout = QVBoxLayout(card)
+    layout.setContentsMargins(13, 10, 13, 11)
+    layout.setSpacing(8)
+    label = QLabel(title)
+    label.setObjectName("SectionTitle")
+    if heading_action is None:
+        layout.addWidget(label)
+    else:
+        heading_action.insertWidget(0, label)
+        heading_action.insertStretch(1)
+        layout.addLayout(heading_action)
+    layout.addLayout(fields)
+    return card
 
 
 class ExistingPatientPickerDialog(QDialog):
@@ -153,48 +201,42 @@ class MedicationRowWidget(QFrame):
 
     def __init__(self, data: Optional[dict] = None) -> None:
         super().__init__()
-        self.setStyleSheet(
-            "QFrame { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; }"
-        )
-        row = QHBoxLayout(self)
-        row.setContentsMargins(8, 6, 8, 6)
-        row.setSpacing(6)
+        row = _medication_grid()
+        self.setLayout(row)
 
         self.type_combo = QComboBox()
         self.type_combo.setEditable(True)
         self.type_combo.addItems(DRUG_FORM_OPTIONS)
-        self.type_combo.setFixedWidth(86)
         self.type_combo.setToolTip("Form (e.g. TAB, SYP, CAP)")
 
         self.name_edit = QLineEdit()
         self.name_edit.setPlaceholderText("Medicine name *")
 
         self.dosage_edit = QLineEdit()
-        self.dosage_edit.setPlaceholderText("Dosage (e.g. 500mg)")
-        self.dosage_edit.setFixedWidth(125)
+        self.dosage_edit.setPlaceholderText("e.g. 5 ml")
 
         self.freq_combo = QComboBox()
         self.freq_combo.setEditable(True)
         self.freq_combo.addItems(FREQUENCY_SUGGESTIONS)
-        self.freq_combo.setFixedWidth(105)
-        if self.freq_combo.lineEdit():
-            self.freq_combo.lineEdit().setPlaceholderText("Freq (1+0+1)")
+        self.freq_combo.lineEdit().setPlaceholderText("1+0+1")
 
         self.duration_combo = QComboBox()
         self.duration_combo.setEditable(True)
         self.duration_combo.addItems(DURATION_SUGGESTIONS)
-        self.duration_combo.setFixedWidth(110)
-        if self.duration_combo.lineEdit():
-            self.duration_combo.lineEdit().setPlaceholderText("Duration")
+        self.duration_combo.lineEdit().setPlaceholderText("5 days")
+
+        for combo in (self.type_combo, self.freq_combo, self.duration_combo):
+            combo.setInsertPolicy(QComboBox.NoInsert)
+            combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
 
         self.notes_edit = QLineEdit()
-        self.notes_edit.setPlaceholderText("Notes (optional)")
-        self.notes_edit.setFixedWidth(135)
+        self.notes_edit.setPlaceholderText("Optional")
 
-        del_btn = QToolButton()
+        del_btn = self.remove_button = QToolButton()
         del_btn.setText("✕")
         del_btn.setToolTip("Remove medicine")
-        del_btn.setFixedSize(28, 28)
+        del_btn.setAccessibleName("Remove medicine")
+        del_btn.setFixedSize(30, 30)
         del_btn.setStyleSheet(
             "QToolButton { border: 1px solid #fecaca; border-radius: 6px; "
             "color: #dc2626; background: #ffffff; font-weight: 700; }"
@@ -202,13 +244,14 @@ class MedicationRowWidget(QFrame):
         )
         del_btn.clicked.connect(lambda: self.remove_requested.emit(self))
 
-        row.addWidget(self.type_combo)
-        row.addWidget(self.name_edit, 2)
-        row.addWidget(self.dosage_edit)
-        row.addWidget(self.freq_combo)
-        row.addWidget(self.duration_combo)
-        row.addWidget(self.notes_edit, 1)
-        row.addWidget(del_btn)
+        fields = (self.type_combo, self.name_edit, self.dosage_edit, self.freq_combo,
+                  self.duration_combo, self.notes_edit)
+        for column, field in enumerate(fields):
+            label, width, _ = MEDICATION_COLUMNS[column]
+            field.setAccessibleName(label.rstrip(" *"))
+            field.setMinimumSize(width, 33)
+            row.addWidget(field, 0, column)
+        row.addWidget(del_btn, 0, len(fields))
 
         if data:
             self.type_combo.setCurrentText(str(data.get("type", "") or ""))
@@ -241,8 +284,9 @@ class PrescriptionPage(QWidget):
         self.settings = settings
         self.active_patient_db_id: Optional[int] = None
         self.med_rows: List[MedicationRowWidget] = []
+        self._last_draft_state: dict | None = None
         self._setup_ui()
-        self.start_new_patient(confirm=False)
+        self._reset_form()
 
         self._draft_timer = QTimer(self)
         self._draft_timer.timeout.connect(self.save_draft)
@@ -250,282 +294,206 @@ class PrescriptionPage(QWidget):
 
     def _setup_ui(self) -> None:
         root = QVBoxLayout(self)
-        root.setContentsMargins(24, 16, 24, 16)
-        root.setSpacing(12)
+        root.setContentsMargins(18, 14, 18, 12)
+        root.setSpacing(9)
 
-        # Header & patient mode bar
         top = QHBoxLayout()
-        top.setSpacing(10)
+        top.setSpacing(8)
+        heading = QVBoxLayout()
+        heading.setSpacing(0)
         title = QLabel("New Consultation")
         title.setObjectName("PageTitle")
-        top.addWidget(title)
-
-        self.mode_badge = QLabel("New Patient")
-        self.mode_badge.setObjectName("BadgeLabel")
-        top.addWidget(self.mode_badge)
+        heading.addWidget(title)
+        self.mode_badge = QLabel()
+        self.mode_badge.setObjectName("MutedLabel")
+        heading.addWidget(self.mode_badge)
+        top.addLayout(heading)
         top.addStretch()
 
-        pick_btn = QPushButton("Select Existing Patient")
+        pick_btn = QPushButton("Find Patient")
         pick_btn.setObjectName("SecondaryAccentButton")
-        pick_btn.setMinimumHeight(36)
+        pick_btn.setToolTip("Load a registered patient by name, phone, or ID")
+        pick_btn.setMinimumHeight(34)
         pick_btn.clicked.connect(self._open_patient_picker)
-
-        new_btn = QPushButton("New Patient / Reset")
-        new_btn.setMinimumHeight(36)
+        new_btn = QPushButton("Clear Form")
+        new_btn.setMinimumHeight(34)
+        new_btn.setToolTip("Start a new patient consultation")
         new_btn.clicked.connect(lambda: self.start_new_patient(confirm=True))
-
         top.addWidget(pick_btn)
         top.addWidget(new_btn)
         root.addLayout(top)
 
-        # Scrollable workspace body
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
+        self.form_scroll = QScrollArea()
+        self.form_scroll.setWidgetResizable(True)
+        self.form_scroll.setAccessibleName("Consultation form")
         body_widget = QWidget()
         body = QVBoxLayout(body_widget)
-        body.setContentsMargins(2, 2, 6, 8)
-        body.setSpacing(12)
+        body.setContentsMargins(0, 1, 4, 4)
+        body.setSpacing(8)
 
-        # 1. Patient Registration Card
-        patient_group = QGroupBox("Patient Registration && Demographics")
-        pg = QGridLayout()
-        pg.setContentsMargins(14, 14, 14, 10)
-        pg.setHorizontalSpacing(12)
-        pg.setVerticalSpacing(8)
-
+        patient_grid = QGridLayout()
+        patient_grid.setHorizontalSpacing(12)
+        patient_grid.setVerticalSpacing(6)
         self.patient_id_edit = QLineEdit()
         self.patient_id_edit.setReadOnly(True)
-        self.patient_id_edit.setMinimumHeight(34)
-
+        self.patient_id_edit.setFocusPolicy(Qt.ClickFocus)
+        self.patient_id_edit.setFixedWidth(96)
+        patient_id_row = QHBoxLayout()
+        patient_id_row.addWidget(_form_label("Patient ID", self.patient_id_edit))
+        patient_id_row.addWidget(self.patient_id_edit)
         self.full_name_edit = QLineEdit()
-        self.full_name_edit.setPlaceholderText("Full patient name *")
-        self.full_name_edit.setMinimumHeight(34)
+        self.full_name_edit.setPlaceholderText("e.g. Amina Ahmed")
 
         age_wrap = QWidget()
-        age_lay = QHBoxLayout(age_wrap)
-        age_lay.setContentsMargins(0, 0, 0, 0)
-        age_lay.setSpacing(6)
+        age_layout = QHBoxLayout(age_wrap)
+        age_layout.setContentsMargins(0, 0, 0, 0)
+        age_layout.setSpacing(6)
         self.age_spin = QSpinBox()
         self.age_spin.setRange(0, 150)
         self.age_spin.setSpecialValueText("—")
-        self.age_spin.setMinimumHeight(34)
+        self.age_spin.setAccessibleName("Age")
         self.age_unit_combo = QComboBox()
         self.age_unit_combo.addItems(AGE_UNIT_OPTIONS)
-        self.age_unit_combo.setMinimumHeight(34)
-        age_lay.addWidget(self.age_spin, 1)
-        age_lay.addWidget(self.age_unit_combo, 1)
+        self.age_unit_combo.setAccessibleName("Age unit")
+        age_layout.addWidget(self.age_spin, 1)
+        age_layout.addWidget(self.age_unit_combo, 1)
 
         self.gender_combo = QComboBox()
         self.gender_combo.addItems(GENDER_OPTIONS)
-        self.gender_combo.setMinimumHeight(34)
-
         self.cnic_edit = QLineEdit()
-        self.cnic_edit.setPlaceholderText("Optional (e.g. 35202-1234567-1)")
-        self.cnic_edit.setMinimumHeight(34)
-
+        self.cnic_edit.setPlaceholderText("35202-1234567-1")
         self.phone_edit = QLineEdit()
         self.phone_edit.setPlaceholderText("03XX-XXXXXXX")
-        self.phone_edit.setMinimumHeight(34)
-
         self.blood_combo = QComboBox()
         self.blood_combo.addItems(BLOOD_GROUP_OPTIONS)
-        self.blood_combo.setMinimumHeight(34)
-
         self.address_edit = QLineEdit()
         self.address_edit.setPlaceholderText("Residential address")
-        self.address_edit.setMinimumHeight(34)
-
         self.visit_date_edit = QDateEdit()
         self.visit_date_edit.setCalendarPopup(True)
-        self.visit_date_edit.setDisplayFormat("yyyy-MM-dd")
+        self.visit_date_edit.setDisplayFormat("dd MMM yyyy")
         self.visit_date_edit.setDate(QDate.currentDate())
-        self.visit_date_edit.setMinimumHeight(34)
 
-        pg.addWidget(QLabel("Patient ID:"), 0, 0)
-        pg.addWidget(self.patient_id_edit, 0, 1)
-        pg.addWidget(QLabel("Full Name *:"), 0, 2)
-        pg.addWidget(self.full_name_edit, 0, 3)
-        pg.addWidget(QLabel("Visit Date:"), 0, 4)
-        pg.addWidget(self.visit_date_edit, 0, 5)
+        for index, (label, field) in enumerate((
+            ("Full name *", self.full_name_edit), ("Age", age_wrap),
+            ("Gender", self.gender_combo), ("Visit date", self.visit_date_edit),
+            ("Address", self.address_edit), ("Phone", self.phone_edit),
+            ("CNIC", self.cnic_edit), ("Blood group", self.blood_combo),
+        )):
+            row, column = divmod(index, 4)
+            field.setMinimumHeight(32)
+            self._add_field(patient_grid, label, field, row, column)
+            patient_grid.setColumnStretch(column, 1)
+        patient_grid.setColumnStretch(0, 2)
+        body.addWidget(_section_card("Patient details", patient_grid, patient_id_row))
 
-        pg.addWidget(QLabel("Age:"), 1, 0)
-        pg.addWidget(age_wrap, 1, 1)
-        pg.addWidget(QLabel("Gender:"), 1, 2)
-        pg.addWidget(self.gender_combo, 1, 3)
-        pg.addWidget(QLabel("Blood Group:"), 1, 4)
-        pg.addWidget(self.blood_combo, 1, 5)
+        vitals_grid = QGridLayout()
+        vitals_grid.setHorizontalSpacing(10)
+        self.bp_edit = QLineEdit()
+        self.temp_edit = QLineEdit()
+        self.weight_edit = QLineEdit()
+        self.bsr_edit = QLineEdit()
+        self.pulse_edit = QLineEdit()
+        for column, (label, example, field) in enumerate((
+            ("BP", "120/80", self.bp_edit), ("Temp (°F)", "98.6", self.temp_edit),
+            ("Weight (kg)", "65", self.weight_edit), ("BSR (mg/dL)", "110", self.bsr_edit),
+            ("Pulse (bpm)", "78", self.pulse_edit),
+        )):
+            field.setMinimumHeight(32)
+            field.setPlaceholderText(example)
+            self._add_field(vitals_grid, label, field, 0, column)
+            vitals_grid.setColumnStretch(column, 1)
+        body.addWidget(_section_card("Vital signs · Optional", vitals_grid))
 
-        pg.addWidget(QLabel("Phone:"), 2, 0)
-        pg.addWidget(self.phone_edit, 2, 1)
-        pg.addWidget(QLabel("CNIC (Optional):"), 2, 2)
-        pg.addWidget(self.cnic_edit, 2, 3)
-        pg.addWidget(QLabel("Address:"), 2, 4)
-        pg.addWidget(self.address_edit, 2, 5)
-
-        pg.setColumnStretch(1, 2)
-        pg.setColumnStretch(3, 3)
-        pg.setColumnStretch(5, 3)
-        patient_group.setLayout(pg)
-        body.addWidget(patient_group)
-
-        # 2. Vital Signs (All Optional)
-        vitals_group = QGroupBox("Vital Signs (Optional)")
-        vg = QHBoxLayout()
-        vg.setContentsMargins(14, 14, 14, 10)
-        vg.setSpacing(10)
-
-        def _vital_field(lbl_txt: str, ph: str) -> QLineEdit:
-            col = QVBoxLayout()
-            col.setSpacing(3)
-            lbl = QLabel(lbl_txt)
-            lbl.setObjectName("MutedLabel")
-            edit = QLineEdit()
-            edit.setPlaceholderText(ph)
-            edit.setMinimumHeight(34)
-            col.addWidget(lbl)
-            col.addWidget(edit)
-            vg.addLayout(col, 1)
-            return edit
-
-        self.bp_edit = _vital_field("Blood Pressure (BP)", "e.g. 120/80")
-        self.temp_edit = _vital_field("Temperature (°F)", "e.g. 98.6")
-        self.weight_edit = _vital_field("Weight (kg)", "e.g. 65")
-        self.bsr_edit = _vital_field("Blood Sugar (BSR)", "e.g. 110 mg/dL")
-        self.pulse_edit = _vital_field("Pulse Rate (bpm)", "e.g. 78")
-        vitals_group.setLayout(vg)
-        body.addWidget(vitals_group)
-
-        # 3. Clinical Assessment & Diagnosis
-        clinical_group = QGroupBox("Clinical Consultation")
-        cl = QGridLayout()
-        cl.setContentsMargins(14, 16, 14, 12)
-        cl.setSpacing(10)
-
+        clinical_grid = QGridLayout()
+        clinical_grid.setHorizontalSpacing(12)
         self.assessment_edit = QPlainTextEdit()
-        self.assessment_edit.setTabChangesFocus(True)
-        self.assessment_edit.setPlaceholderText(
-            "Presenting complaints, history of illness, clinical findings..."
-        )
-        self.assessment_edit.setMinimumHeight(82)
-        self.assessment_edit.setMaximumHeight(110)
-
         self.diagnosis_edit = QPlainTextEdit()
-        self.diagnosis_edit.setTabChangesFocus(True)
-        self.diagnosis_edit.setPlaceholderText(
-            "Enter clinical diagnosis manually (no automatic medicine suggestions)..."
-        )
-        self.diagnosis_edit.setMinimumHeight(82)
-        self.diagnosis_edit.setMaximumHeight(110)
+        for column, (label, hint, editor) in enumerate((
+            ("Assessment and symptoms", "Presenting symptoms and clinical findings", self.assessment_edit),
+            ("Diagnosis", "Clinical diagnosis", self.diagnosis_edit),
+        )):
+            editor.setTabChangesFocus(True)
+            editor.setFixedHeight(56)
+            editor.setPlaceholderText(hint)
+            self._add_field(clinical_grid, label, editor, 0, column)
+            clinical_grid.setColumnStretch(column, 1)
+        body.addWidget(_section_card("Clinical notes", clinical_grid))
 
-        cl.addWidget(QLabel("Clinical Assessment & Presenting Symptoms:"), 0, 0)
-        cl.addWidget(QLabel("Clinical Diagnosis:"), 0, 1)
-        cl.addWidget(self.assessment_edit, 1, 0)
-        cl.addWidget(self.diagnosis_edit, 1, 1)
-        cl.setColumnStretch(0, 3)
-        cl.setColumnStretch(1, 2)
-        clinical_group.setLayout(cl)
-        body.addWidget(clinical_group)
-
-        # 4. Prescribed Medications & Dosages
-        rx_group = QGroupBox("Rx — Prescribed Medications && Dosages (Manual Entry)")
-        rx_lay = QVBoxLayout()
-        rx_lay.setContentsMargins(14, 16, 14, 12)
-        rx_lay.setSpacing(8)
-
-        # Column headers hint
-        hdr = QHBoxLayout()
-        hdr.setContentsMargins(8, 0, 42, 0)
-        hdr.setSpacing(6)
-        for text, stretch, width in [
-            ("Form", 0, 86),
-            ("Medicine Name", 2, None),
-            ("Dosage", 0, 125),
-            ("Frequency", 0, 105),
-            ("Duration", 0, 110),
-            ("Instructions / Notes", 1, None),
-        ]:
-            l = QLabel(text)
-            l.setObjectName("MutedLabel")
-            if width:
-                l.setFixedWidth(width)
-            hdr.addWidget(l, stretch)
-        rx_lay.addLayout(hdr)
-
+        rx_layout = QVBoxLayout()
+        rx_layout.setSpacing(6)
+        med_header = _medication_grid()
+        for column, (label, _, _) in enumerate(MEDICATION_COLUMNS):
+            med_header.addWidget(_form_label(label), 0, column)
+        rx_layout.addLayout(med_header)
         self.meds_container = QVBoxLayout()
         self.meds_container.setSpacing(6)
-        rx_lay.addLayout(self.meds_container)
+        rx_layout.addLayout(self.meds_container)
+        self.add_medicine_btn = QPushButton("+ Add Medicine")
+        self.add_medicine_btn.setObjectName("SecondaryAccentButton")
+        self.add_medicine_btn.clicked.connect(lambda: self.add_medication_row(focus=True))
+        rx_layout.addWidget(self.add_medicine_btn, 0, Qt.AlignLeft)
+        body.addWidget(_section_card("Prescribed medicines", rx_layout))
 
-        add_med_row = QHBoxLayout()
-        add_med_btn = QPushButton("+ Add Medicine")
-        add_med_btn.setObjectName("SecondaryAccentButton")
-        add_med_btn.setMinimumHeight(34)
-        add_med_btn.clicked.connect(lambda: self.add_medication_row(focus=True))
-        add_med_row.addWidget(add_med_btn)
-        add_med_row.addStretch()
-        rx_lay.addLayout(add_med_row)
-
-        rx_group.setLayout(rx_lay)
-        body.addWidget(rx_group)
-
-        # 5. Doctor's Advice & Recommended Lab Tests
-        extra_group = QGroupBox("Advice && Laboratory Investigations")
-        el = QGridLayout()
-        el.setContentsMargins(14, 16, 14, 12)
-        el.setSpacing(10)
-
+        follow_up_grid = QGridLayout()
+        follow_up_grid.setHorizontalSpacing(12)
         self.advice_edit = QPlainTextEdit()
-        self.advice_edit.setTabChangesFocus(True)
-        self.advice_edit.setPlaceholderText("Dietary advice, follow-up instructions, precautions...")
-        self.advice_edit.setMinimumHeight(68)
-        self.advice_edit.setMaximumHeight(100)
-
         self.labs_edit = QPlainTextEdit()
-        self.labs_edit.setTabChangesFocus(True)
-        self.labs_edit.setPlaceholderText("e.g. CBC, ESR, RBS, LFTs, Urine R/E...")
-        self.labs_edit.setMinimumHeight(68)
-        self.labs_edit.setMaximumHeight(100)
-
-        el.addWidget(QLabel("Doctor's Advice & Instructions:"), 0, 0)
-        el.addWidget(QLabel("Recommended Laboratory Tests:"), 0, 1)
-        el.addWidget(self.advice_edit, 1, 0)
-        el.addWidget(self.labs_edit, 1, 1)
-        extra_group.setLayout(el)
-        body.addWidget(extra_group)
+        for column, (label, hint, editor) in enumerate((
+            ("Instructions", "Care instructions or follow-up date", self.advice_edit),
+            ("Lab tests", "Requested investigations", self.labs_edit),
+        )):
+            editor.setTabChangesFocus(True)
+            editor.setFixedHeight(64)
+            editor.setPlaceholderText(hint)
+            self._add_field(follow_up_grid, label, editor, 0, column)
+            follow_up_grid.setColumnStretch(column, 1)
+        body.addWidget(_section_card("Advice & investigations", follow_up_grid))
         body.addStretch()
 
-        scroll.setWidget(body_widget)
-        root.addWidget(scroll, 1)
+        self.form_scroll.setWidget(body_widget)
+        root.addWidget(self.form_scroll, 1)
 
-        # Prominent Action Bar (Save Record | Print Preview | Save & Print)
         action_bar = QFrame()
         action_bar.setObjectName("CardPanel")
-        ab = QHBoxLayout(action_bar)
-        ab.setContentsMargins(16, 10, 16, 10)
-        ab.setSpacing(12)
-
-        hint_lbl = QLabel("Patient records and consultations are stored offline in the local database.")
-        hint_lbl.setObjectName("MutedLabel")
-        ab.addWidget(hint_lbl)
-        ab.addStretch()
+        actions = QHBoxLayout(action_bar)
+        actions.setContentsMargins(10, 7, 10, 7)
+        actions.setSpacing(8)
+        self.save_status = QLabel()
+        self.save_status.setObjectName("WorkspaceStatus")
+        actions.addWidget(self.save_status)
+        actions.addStretch()
 
         self.save_record_btn = QPushButton("Save Record")
-        self.save_record_btn.setObjectName("SecondaryAccentButton")
-        self.save_record_btn.setMinimumSize(145, 42)
         self.save_record_btn.clicked.connect(self.save_record)
-
         self.preview_btn = QPushButton("Print Preview")
-        self.preview_btn.setMinimumSize(145, 42)
         self.preview_btn.clicked.connect(self.show_print_preview)
-
         self.save_print_btn = QPushButton("Save && Print")
         self.save_print_btn.setObjectName("PrimaryButton")
-        self.save_print_btn.setMinimumSize(155, 42)
         self.save_print_btn.clicked.connect(self.save_and_print)
-
-        ab.addWidget(self.save_record_btn)
-        ab.addWidget(self.preview_btn)
-        ab.addWidget(self.save_print_btn)
+        for button in (self.save_record_btn, self.preview_btn, self.save_print_btn):
+            button.setMinimumHeight(35)
+            actions.addWidget(button)
         root.addWidget(action_bar)
+
+        # Match the tab order to the visual order of the patient details.
+        tab_order = (
+            self.full_name_edit, self.age_spin, self.age_unit_combo, self.gender_combo,
+            self.visit_date_edit, self.address_edit, self.phone_edit, self.cnic_edit,
+            self.blood_combo, self.bp_edit, self.temp_edit, self.weight_edit,
+            self.bsr_edit, self.pulse_edit, self.assessment_edit, self.diagnosis_edit,
+            self.add_medicine_btn, self.advice_edit, self.labs_edit,
+            self.save_record_btn, self.preview_btn, self.save_print_btn,
+        )
+        for first, second in zip(tab_order, tab_order[1:]):
+            self.setTabOrder(first, second)
+
+    @staticmethod
+    def _add_field(grid: QGridLayout, name: str, widget: QWidget, row: int, column: int) -> None:
+        layout = QVBoxLayout()
+        layout.setSpacing(3)
+        layout.addWidget(_form_label(name, widget))
+        layout.addWidget(widget)
+        grid.addLayout(layout, row, column)
 
     # ------------------------------------------------------------------
     # Medication rows
@@ -534,9 +502,17 @@ class PrescriptionPage(QWidget):
         row = MedicationRowWidget(data=data)
         row.remove_requested.connect(self.remove_medication_row)
         self.meds_container.addWidget(row)
+        previous = self.med_rows[-1].remove_button if self.med_rows else self.diagnosis_edit
+        fields = (
+            previous, row.type_combo, row.name_edit, row.dosage_edit, row.freq_combo,
+            row.duration_combo, row.notes_edit, row.remove_button, self.add_medicine_btn,
+        )
+        for first, second in zip(fields, fields[1:]):
+            self.setTabOrder(first, second)
         self.med_rows.append(row)
         if focus:
             row.name_edit.setFocus()
+            self.form_scroll.ensureWidgetVisible(row)
         return row
 
     def remove_medication_row(self, row: MedicationRowWidget) -> None:
@@ -560,20 +536,25 @@ class PrescriptionPage(QWidget):
             session.close()
 
     def start_new_patient(self, confirm: bool = False) -> None:
-        if confirm and self._has_unsaved_input():
-            ans = QMessageBox.question(
-                self,
-                "Reset Form",
-                "Clear current consultation fields and start a new patient registration?",
-                QMessageBox.Yes | QMessageBox.No,
-            )
-            if ans != QMessageBox.Yes:
-                return
+        if confirm and not self._confirm_discard("clear the form"):
+            return
+        self._reset_form()
+        self.clear_draft()
 
+    def _confirm_discard(self, action: str) -> bool:
+        if self._form_state() == self._clean_state:
+            return True
+        return QMessageBox.question(
+            self, "Unsaved Consultation", f"Discard unsaved changes and {action}?",
+            QMessageBox.Discard | QMessageBox.Cancel, QMessageBox.Cancel,
+        ) == QMessageBox.Discard
+
+    def _reset_form(self) -> None:
         self.active_patient_db_id = None
         next_id = self._refresh_next_patient_id()
         self.patient_id_edit.setText(next_id)
-        self.mode_badge.setText(f"New Patient  •  {next_id}")
+        self.mode_badge.setText("New patient")
+        self.save_status.clear()
 
         self.full_name_edit.clear()
         self.age_spin.setValue(0)
@@ -586,7 +567,8 @@ class PrescriptionPage(QWidget):
         self.visit_date_edit.setDate(QDate.currentDate())
 
         self._clear_consultation_only()
-        self.clear_draft()
+        self._clean_state = self._form_state()
+        self.form_scroll.verticalScrollBar().setValue(0)
         self.full_name_edit.setFocus()
 
     def _clear_consultation_only(self) -> None:
@@ -611,10 +593,13 @@ class PrescriptionPage(QWidget):
         if patient is None:
             QMessageBox.warning(self, "Not Found", "Selected patient record could not be loaded.")
             return False
+        if not self._confirm_discard("load the selected patient"):
+            return False
 
         self.active_patient_db_id = patient.id
         self.patient_id_edit.setText(patient.patient_id)
-        self.mode_badge.setText(f"Returning Patient  •  {patient.patient_id}")
+        self.mode_badge.setText("Returning patient")
+        self.save_status.clear()
 
         self.full_name_edit.setText(patient.full_name or "")
         self.age_spin.setValue(int(patient.age_value or 0))
@@ -630,6 +615,9 @@ class PrescriptionPage(QWidget):
         self.visit_date_edit.setDate(QDate.currentDate())
 
         self._clear_consultation_only()
+        self._clean_state = self._form_state()
+        self.clear_draft()
+        self.form_scroll.verticalScrollBar().setValue(0)
         self.bp_edit.setFocus()
         return True
 
@@ -655,10 +643,12 @@ class PrescriptionPage(QWidget):
             return "Patient full name is required."
         if not self.patient_id_edit.text().strip():
             return "Patient ID could not be generated."
-        meds = self._collect_medications()
-        for idx, m in enumerate(meds, start=1):
-            if not m["name"]:
-                return f"Medicine row {idx} has dosage/frequency entered without a medicine name."
+        for index, row in enumerate(self.med_rows, start=1):
+            medicine = row.to_dict()
+            if any(medicine.values()) and not medicine["name"]:
+                row.name_edit.setFocus()
+                self.form_scroll.ensureWidgetVisible(row)
+                return f"Medicine row {index} has details without a medicine name."
         return None
 
     def build_slip_data(self) -> SlipData:
@@ -748,7 +738,6 @@ class PrescriptionPage(QWidget):
                     or session.query(Patient).filter_by(patient_id=candidate_uid).first()
                 ):
                     candidate_uid = generate_next_patient_id(session)
-                    self.patient_id_edit.setText(candidate_uid)
                 patient = Patient(
                     patient_id=candidate_uid,
                     full_name=full_name,
@@ -764,8 +753,6 @@ class PrescriptionPage(QWidget):
                 )
                 session.add(patient)
                 session.flush()
-                self.active_patient_db_id = patient.id
-                self.mode_badge.setText(f"Saved Patient  •  {patient.patient_id}")
 
             rec = PrescriptionRecord(
                 patient_db_id=patient.id,
@@ -794,18 +781,22 @@ class PrescriptionPage(QWidget):
             )
             session.add(rec)
             session.commit()
-            self.clear_draft()
-            self.record_saved.emit()
-            return rec
         except Exception as e:
             session.rollback()
             log_error("NewConsultation._save_to_database failed", e)
             QMessageBox.critical(
-                self, "Database Error", f"Could not save consultation record:\n{e}"
+                self, "Save Failed", "Your entries are still in the form. Try saving the consultation again."
             )
             return None
         finally:
             session.close()
+        self.active_patient_db_id = rec.patient_db_id
+        self.patient_id_edit.setText(rec.patient_uid)
+        self.mode_badge.setText("Returning patient")
+        self._clean_state = self._form_state()
+        self.clear_draft()
+        self.record_saved.emit()
+        return rec
 
     # ------------------------------------------------------------------
     # Prominent Actions: Save Record, Print Preview, Save & Print
@@ -813,12 +804,8 @@ class PrescriptionPage(QWidget):
     def save_record(self) -> None:
         rec = self._save_to_database()
         if rec is not None:
-            QMessageBox.information(
-                self,
-                "Record Saved",
-                f"Consultation saved for {rec.patient_name} ({rec.patient_uid}).",
-            )
             self.start_new_patient(confirm=False)
+            self.save_status.setText(f"Consultation saved · {rec.patient_uid}")
 
     def show_print_preview(self) -> None:
         err = self._validate_inputs()
@@ -835,79 +822,70 @@ class PrescriptionPage(QWidget):
             return
         data = SlipData.from_record(rec, self.settings)
         printed = print_slip_via_dialog(self, data, self.settings)
-        if printed:
-            QMessageBox.information(
-                self,
-                "Saved & Printed",
-                f"Consultation saved for {rec.patient_name} ({rec.patient_uid}) and sent to printer.",
-            )
-        else:
-            QMessageBox.information(
-                self,
-                "Record Saved",
-                f"Consultation saved for {rec.patient_name} ({rec.patient_uid}).\n"
-                "You can reprint anytime from Patient Records.",
-            )
         self.start_new_patient(confirm=False)
+        action = "Saved and sent to printer" if printed else "Consultation saved"
+        self.save_status.setText(f"{action} · {rec.patient_uid}")
 
     # ------------------------------------------------------------------
     # Draft crash recovery
     # ------------------------------------------------------------------
-    def _has_unsaved_input(self) -> bool:
-        return bool(
-            self.full_name_edit.text().strip()
-            or self.assessment_edit.toPlainText().strip()
-            or self.diagnosis_edit.toPlainText().strip()
-            or self._collect_medications()
-        )
+    def _form_state(self) -> dict:
+        return {
+            "active_patient_db_id": self.active_patient_db_id,
+            "patient_id": self.patient_id_edit.text(),
+            "full_name": self.full_name_edit.text(),
+            "age": self.age_spin.value(),
+            "age_unit": self.age_unit_combo.currentText(),
+            "gender": self.gender_combo.currentText(),
+            "cnic": self.cnic_edit.text(),
+            "phone": self.phone_edit.text(),
+            "blood_group": self.blood_combo.currentText(),
+            "address": self.address_edit.text(),
+            "visit_date": self.visit_date_edit.date().toString("yyyy-MM-dd"),
+            "bp": self.bp_edit.text(),
+            "temp": self.temp_edit.text(),
+            "weight": self.weight_edit.text(),
+            "bsr": self.bsr_edit.text(),
+            "pulse": self.pulse_edit.text(),
+            "assessment": self.assessment_edit.toPlainText(),
+            "diagnosis": self.diagnosis_edit.toPlainText(),
+            "advice": self.advice_edit.toPlainText(),
+            "lab_tests": self.labs_edit.toPlainText(),
+            "medications": self._collect_medications(),
+        }
 
     def save_draft(self) -> None:
+        state = self._form_state()
+        if state == self._clean_state:
+            if self._last_draft_state is not None:
+                self.clear_draft()
+            return
+        if state == self._last_draft_state:
+            return
         try:
-            if not self._has_unsaved_input():
-                return
-            state = {
-                "active_patient_db_id": self.active_patient_db_id,
-                "patient_id": self.patient_id_edit.text(),
-                "full_name": self.full_name_edit.text(),
-                "age": self.age_spin.value(),
-                "age_unit": self.age_unit_combo.currentText(),
-                "gender": self.gender_combo.currentText(),
-                "cnic": self.cnic_edit.text(),
-                "phone": self.phone_edit.text(),
-                "blood_group": self.blood_combo.currentText(),
-                "address": self.address_edit.text(),
-                "visit_date": self.visit_date_edit.date().toString("yyyy-MM-dd"),
-                "bp": self.bp_edit.text(),
-                "temp": self.temp_edit.text(),
-                "weight": self.weight_edit.text(),
-                "bsr": self.bsr_edit.text(),
-                "pulse": self.pulse_edit.text(),
-                "assessment": self.assessment_edit.toPlainText(),
-                "diagnosis": self.diagnosis_edit.toPlainText(),
-                "advice": self.advice_edit.toPlainText(),
-                "lab_tests": self.labs_edit.toPlainText(),
-                "medications": self._collect_medications(),
-            }
-            DRAFT_PATH.write_text(
-                json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8"
-            )
-        except Exception:
-            pass
+            pending = DRAFT_PATH.with_suffix(".json.tmp")
+            pending.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
+            pending.replace(DRAFT_PATH)
+            self._last_draft_state = state
+        except OSError as exc:
+            log_error("Could not save consultation draft", exc)
 
     def clear_draft(self) -> None:
         try:
-            if DRAFT_PATH.exists():
-                DRAFT_PATH.unlink()
-        except Exception:
-            pass
+            DRAFT_PATH.unlink(missing_ok=True)
+            self._last_draft_state = None
+        except OSError as exc:
+            log_error("Could not remove consultation draft", exc)
 
-    def load_draft_if_exists(self) -> None:
+    def load_draft_if_exists(self) -> bool:
         if not DRAFT_PATH.exists():
-            return
+            return False
         try:
             state = json.loads(DRAFT_PATH.read_text(encoding="utf-8"))
-        except Exception:
-            return
+            if not isinstance(state, dict):
+                return False
+        except (OSError, ValueError):
+            return False
         ans = QMessageBox.question(
             self,
             "Recover Unsaved Consultation",
@@ -917,13 +895,16 @@ class PrescriptionPage(QWidget):
         )
         if ans != QMessageBox.Yes:
             self.clear_draft()
-            return
+            return False
 
-        self.active_patient_db_id = state.get("active_patient_db_id")
-        if state.get("patient_id"):
-            self.patient_id_edit.setText(state["patient_id"])
-            if self.active_patient_db_id:
-                self.mode_badge.setText(f"Returning Patient  •  {state['patient_id']}")
+        patient_db_id = state.get("active_patient_db_id")
+        if patient_db_id is not None:
+            with SessionLocal() as session:
+                patient = session.get(Patient, patient_db_id)
+                if patient is not None and patient.patient_id == state.get("patient_id"):
+                    self.active_patient_db_id = patient.id
+                    self.patient_id_edit.setText(patient.patient_id)
+                    self.mode_badge.setText("Returning patient")
         self.full_name_edit.setText(state.get("full_name", ""))
         self.age_spin.setValue(int(state.get("age", 0) or 0))
         u_idx = self.age_unit_combo.findText(state.get("age_unit", "Years"))
@@ -959,3 +940,6 @@ class PrescriptionPage(QWidget):
                 self.add_medication_row(m)
         else:
             self.add_medication_row()
+        self._last_draft_state = state
+        self.save_status.setText("Consultation draft recovered")
+        return True

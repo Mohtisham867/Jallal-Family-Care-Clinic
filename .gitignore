@@ -40,3 +40,4 @@ logos/
 *.jpg
 *.jpeg
 !docs/**
+!eva/assets/*.png

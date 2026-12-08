@@ -10,7 +10,6 @@ preview pixmaps, direct printing, and vector PDF export.
 from __future__ import annotations
 
 import json
-import os
 from dataclasses import dataclass, field
 from typing import Callable, List, Optional
 
@@ -31,7 +30,7 @@ from PySide6.QtGui import (
 from PySide6.QtPrintSupport import QPrintDialog, QPrinter
 from PySide6.QtWidgets import QDialog, QFileDialog, QMessageBox
 
-from eva.core.config import APP_NAME
+from eva.core.config import APP_NAME, CLINIC_MARK
 from eva.core.database import PrescriptionRecord, format_age
 from eva.core.settings import SettingsManager
 from eva.core.utils import generate_slip_pdf_filename, log_error
@@ -284,13 +283,15 @@ class SlipPaginator:
 
     def _load_logo(self) -> Optional[QImage]:
         lp = (self.data.logo_path or "").strip()
-        if not lp or not os.path.exists(lp):
-            return None
-        img = QImage(lp)
+        img = QImage(lp) if lp else QImage()
+        if img.isNull():
+            img = QImage(str(CLINIC_MARK))
         if img.isNull():
             return None
         if self.bw_mode:
-            img = img.convertToFormat(QImage.Format_Grayscale8)
+            alpha = img.convertToFormat(QImage.Format_Alpha8)
+            img = img.convertToFormat(QImage.Format_Grayscale8).convertToFormat(QImage.Format_ARGB32)
+            img.setAlphaChannel(alpha)
         return img
 
     def _footer_height(self) -> float:
@@ -377,9 +378,8 @@ class SlipPaginator:
 
             y = y0
             if logo_img is not None:
-                logo_h = self._px(52)
-                logo_w = logo_h * (logo_img.width() / max(1, logo_img.height()))
-                logo_w = min(logo_w, self._px(90))
+                scale = min(self._px(90) / logo_img.width(), self._px(52) / logo_img.height())
+                logo_w, logo_h = logo_img.width() * scale, logo_img.height() * scale
                 painter.drawImage(
                     QRectF(x0, y + self._px(2), logo_w, logo_h),
                     logo_img,

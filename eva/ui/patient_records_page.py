@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QSpinBox,
     QSplitter,
+    QSizePolicy,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -180,8 +181,8 @@ class PatientRecordsPage(QWidget):
 
     def _setup_ui(self) -> None:
         root = QVBoxLayout(self)
-        root.setContentsMargins(24, 18, 24, 18)
-        root.setSpacing(12)
+        root.setContentsMargins(18, 14, 18, 14)
+        root.setSpacing(9)
 
         # Top header + search
         top = QHBoxLayout()
@@ -192,14 +193,15 @@ class PatientRecordsPage(QWidget):
         top.addStretch()
 
         self.search_edit = QLineEdit()
-        self.search_edit.setPlaceholderText("Search by Patient Name, Phone Number, or Patient ID (JFC-...)...")
-        self.search_edit.setMinimumWidth(380)
-        self.search_edit.setMinimumHeight(38)
+        self.search_edit.setPlaceholderText("Search by name, phone or patient ID")
+        self.search_edit.setAccessibleName("Search patient records")
+        self.search_edit.setMinimumWidth(220)
+        self.search_edit.setMinimumHeight(34)
         self.search_edit.textChanged.connect(self.refresh_patients)
         top.addWidget(self.search_edit)
 
         clear_search = QPushButton("Clear")
-        clear_search.setMinimumHeight(38)
+        clear_search.setMinimumHeight(34)
         clear_search.clicked.connect(lambda: self.search_edit.clear())
         top.addWidget(clear_search)
         root.addLayout(top)
@@ -222,10 +224,10 @@ class PatientRecordsPage(QWidget):
         ph.addWidget(self.count_label)
         ph.addStretch()
 
-        self.edit_patient_btn = QPushButton("Edit Patient Info")
+        self.edit_patient_btn = QPushButton("Edit Patient")
         self.edit_patient_btn.clicked.connect(self._edit_selected_patient)
 
-        self.new_visit_btn = QPushButton("+ New Consultation for Patient")
+        self.new_visit_btn = QPushButton("+ New Consultation")
         self.new_visit_btn.setObjectName("PrimaryButton")
         self.new_visit_btn.clicked.connect(self._start_new_consultation)
 
@@ -245,6 +247,10 @@ class PatientRecordsPage(QWidget):
         self.patients_table.verticalHeader().setVisible(False)
         self.patients_table.itemSelectionChanged.connect(self._on_patient_selected)
         pl.addWidget(self.patients_table, 1)
+        self.no_patients_lbl = QLabel()
+        self.no_patients_lbl.setObjectName("MutedLabel")
+        self.no_patients_lbl.setAlignment(Qt.AlignCenter)
+        pl.addWidget(self.no_patients_lbl, 1)
         splitter.addWidget(patients_card)
 
         # Bottom half: Selected patient's consultation history
@@ -255,10 +261,11 @@ class PatientRecordsPage(QWidget):
         hl.setSpacing(8)
 
         hh = QHBoxLayout()
-        self.history_title = QLabel("Consultation History — Select a patient above")
+        self.history_title = QLabel("Consultation History")
         self.history_title.setObjectName("SectionTitle")
-        hh.addWidget(self.history_title)
-        hh.addStretch()
+        self.history_title.setTextFormat(Qt.PlainText)
+        self.history_title.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        hh.addWidget(self.history_title, 1)
 
         self.preview_btn = QPushButton("Preview Slip")
         self.preview_btn.setObjectName("SecondaryAccentButton")
@@ -287,7 +294,12 @@ class PatientRecordsPage(QWidget):
         self.visits_table.setAlternatingRowColors(True)
         self.visits_table.verticalHeader().setVisible(False)
         self.visits_table.doubleClicked.connect(lambda _: self._preview_selected_visit())
+        self.visits_table.itemSelectionChanged.connect(self._update_action_buttons)
         hl.addWidget(self.visits_table, 1)
+        self.no_visits_lbl = QLabel("Select a patient to view their consultations.")
+        self.no_visits_lbl.setObjectName("MutedLabel")
+        self.no_visits_lbl.setAlignment(Qt.AlignCenter)
+        hl.addWidget(self.no_visits_lbl, 1)
         splitter.addWidget(history_card)
 
         splitter.setSizes([340, 300])
@@ -322,8 +334,13 @@ class PatientRecordsPage(QWidget):
         finally:
             session.close()
 
+        selected_id = self._selected_patient_db_id
+        self.patients_table.blockSignals(True)
         self._patient_ids = [p.id for p in patients]
         self.count_label.setText(f"({len(patients)} shown)")
+        self.patients_table.setVisible(bool(patients))
+        self.no_patients_lbl.setText("No patients match your search." if query else "No patients registered yet.")
+        self.no_patients_lbl.setVisible(not patients)
         self.patients_table.setRowCount(len(patients))
         for i, p in enumerate(patients):
             age_s = format_age(p.age_value, p.age_unit or "Years") or "—"
@@ -336,27 +353,37 @@ class PatientRecordsPage(QWidget):
             self.patients_table.setItem(i, 6, QTableWidgetItem(str(visit_counts.get(p.id, 0))))
 
         # Re-select active patient if present, else select first
-        if self._selected_patient_db_id in self._patient_ids:
-            idx = self._patient_ids.index(self._selected_patient_db_id)
+        if selected_id in self._patient_ids:
+            idx = self._patient_ids.index(selected_id)
             self.patients_table.selectRow(idx)
         elif patients:
             self.patients_table.selectRow(0)
-        else:
-            self._selected_patient_db_id = None
-            self.history_title.setText("Consultation History — No matching patients")
-            self.visits_table.setRowCount(0)
-            self._visit_ids = []
+        self.patients_table.blockSignals(False)
+        self._on_patient_selected()
 
     def _on_patient_selected(self) -> None:
-        row = self.patients_table.currentRow()
-        if row < 0 or row >= len(self._patient_ids):
+        rows = self.patients_table.selectionModel().selectedRows()
+        if not rows:
             self._selected_patient_db_id = None
+            self.history_title.setText("Consultation History")
+            self.history_title.setToolTip("")
             self.visits_table.setRowCount(0)
             self._visit_ids = []
-            return
-        pid = self._patient_ids[row]
-        self._selected_patient_db_id = pid
-        self._load_visits_for_patient(pid)
+            self.visits_table.hide()
+            self.no_visits_lbl.setText("Select a patient to view their consultations.")
+            self.no_visits_lbl.show()
+        else:
+            self._selected_patient_db_id = self._patient_ids[rows[0].row()]
+            self._load_visits_for_patient(self._selected_patient_db_id)
+        self._update_action_buttons()
+
+    def _update_action_buttons(self) -> None:
+        has_patient = self._selected_patient_db_id is not None
+        self.edit_patient_btn.setEnabled(has_patient)
+        self.new_visit_btn.setEnabled(has_patient)
+        has_visit = bool(self.visits_table.selectionModel().selectedRows())
+        for button in (self.preview_btn, self.reprint_btn, self.pdf_btn):
+            button.setEnabled(has_visit)
 
     def _load_visits_for_patient(self, patient_db_id: int) -> None:
         session = SessionLocal()
@@ -372,9 +399,9 @@ class PatientRecordsPage(QWidget):
             session.close()
 
         if patient:
-            self.history_title.setText(
-                f"Consultation History — {patient.full_name} ({patient.patient_id})  •  {len(visits)} visit(s)"
-            )
+            title = f"Consultation History · {patient.full_name} ({patient.patient_id})"
+            self.history_title.setText(title)
+            self.history_title.setToolTip(title)
         self._visit_ids = [v.id for v in visits]
         self.visits_table.setRowCount(len(visits))
         for i, v in enumerate(visits):
@@ -415,6 +442,9 @@ class PatientRecordsPage(QWidget):
             )
         if visits:
             self.visits_table.selectRow(0)
+        self.visits_table.setVisible(bool(visits))
+        self.no_visits_lbl.setText("No consultations recorded for this patient.")
+        self.no_visits_lbl.setVisible(not visits)
 
     def _edit_selected_patient(self) -> None:
         if self._selected_patient_db_id is None:
@@ -431,13 +461,13 @@ class PatientRecordsPage(QWidget):
         self.start_consultation_for_patient.emit(self._selected_patient_db_id)
 
     def _get_selected_visit(self) -> Optional[PrescriptionRecord]:
-        row = self.visits_table.currentRow()
-        if row < 0 or row >= len(self._visit_ids):
+        rows = self.visits_table.selectionModel().selectedRows()
+        if not rows:
             QMessageBox.information(
                 self, "No Consultation Selected", "Select a consultation record from the history list."
             )
             return None
-        vid = self._visit_ids[row]
+        vid = self._visit_ids[rows[0].row()]
         session = SessionLocal()
         try:
             return session.get(PrescriptionRecord, vid)

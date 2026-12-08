@@ -11,13 +11,14 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QIcon, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import QCompleter
 
-from eva.core.config import DEFAULT_SETTINGS, THEME_CLINICAL_TEAL
+from eva.core.config import ASSETS_DIR, CLINIC_MARK, DEFAULT_SETTINGS, THEME_CLINICAL_TEAL
 from eva.core.settings import SettingsManager
 
 
 def make_nav_icon(kind: str, color: str = "#475569", size: int = 20) -> QIcon:
     """Draw a crisp monochrome vector icon for sidebar items."""
-    pm = QPixmap(size, size)
+    pm = QPixmap(size * 2, size * 2)
+    pm.setDevicePixelRatio(2)
     pm.fill(Qt.transparent)
     p = QPainter(pm)
     p.setRenderHint(QPainter.Antialiasing)
@@ -35,6 +36,9 @@ def make_nav_icon(kind: str, color: str = "#475569", size: int = 20) -> QIcon:
         p.drawRoundedRect(QRectF(x0 + box + gap, y0, box, box), 2, 2)
         p.drawRoundedRect(QRectF(x0, y0 + box + gap, box, box), 2, 2)
         p.drawRoundedRect(QRectF(x0 + box + gap, y0 + box + gap, box, box), 2, 2)
+    elif kind == "sidebar":
+        p.drawRoundedRect(QRectF(s * .14, s * .2, s * .72, s * .60), 2, 2)
+        p.drawLine(QPointF(s * .40, s * .21), QPointF(s * .40, s * .79))
     elif kind == "consultation":
         p.drawRoundedRect(QRectF(s * 0.20, s * 0.14, s * 0.60, s * 0.72), 2.5, 2.5)
         cx, cy = s * 0.50, s * 0.50
@@ -87,6 +91,17 @@ def make_nav_icon(kind: str, color: str = "#475569", size: int = 20) -> QIcon:
     return QIcon(pm)
 
 
+def clinic_mark_pixmap(logo_path: str, size: int, pixel_ratio: float) -> QPixmap:
+    """Use the configured mark when it loads, with the bundled clinic mark as default."""
+    pixmap = QPixmap(logo_path) if logo_path else QPixmap()
+    if pixmap.isNull():
+        pixmap = QPixmap(str(CLINIC_MARK))
+    width = round(size * pixel_ratio)
+    pixmap = pixmap.scaled(width, width, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+    pixmap.setDevicePixelRatio(pixel_ratio)
+    return pixmap
+
+
 def generate_stylesheet(settings: SettingsManager | None = None) -> str:
     theme = (
         settings.get("theme", THEME_CLINICAL_TEAL)
@@ -103,7 +118,7 @@ def generate_stylesheet(settings: SettingsManager | None = None) -> str:
 
     bg = theme.get("bg_color", "#f8fafc")
     panel = theme.get("panel_color", "#ffffff")
-    accent = theme.get("accent_color", "#0d9488")
+    accent = theme.get("accent_color", "#0f766e")
     accent_hover = theme.get("accent_hover", "#0f766e")
     accent_soft = theme.get("accent_soft", "#f0fdfa")
     text = theme.get("text_color", "#0f172a")
@@ -114,6 +129,9 @@ def generate_stylesheet(settings: SettingsManager | None = None) -> str:
     scrollbar_track = theme.get("scrollbar_track", "#f1f5f9")
     scrollbar_handle = theme.get("scrollbar_handle", "#cbd5e1")
     danger = theme.get("danger_color", "#dc2626")
+    chevron_down = (ASSETS_DIR / "chevron-down.png").as_posix()
+    chevron_up = (ASSETS_DIR / "chevron-up.png").as_posix()
+    check = (ASSETS_DIR / "check.png").as_posix()
 
     return f"""
     * {{ outline: none; }}
@@ -132,7 +150,7 @@ def generate_stylesheet(settings: SettingsManager | None = None) -> str:
         background: transparent;
     }}
     QLabel#PageTitle {{
-        font-size: 20px;
+        font-size: 22px;
         font-weight: 700;
         color: {text};
         letter-spacing: -0.2px;
@@ -155,6 +173,9 @@ def generate_stylesheet(settings: SettingsManager | None = None) -> str:
         font-weight: 700;
         font-size: 12px;
     }}
+    QLabel#ClinicTitle {{ font-size: 16px; font-weight: 700; }}
+    QLabel#WorkspaceStatus {{ color: {accent_hover}; font-size: 12px; font-weight: 600; }}
+    QLabel#FormLabel {{ color: {muted}; font-weight: 600; font-size: 12px; }}
 
     QFrame#CardPanel {{
         background-color: {panel};
@@ -196,14 +217,14 @@ def generate_stylesheet(settings: SettingsManager | None = None) -> str:
         background-color: #f8fafc;
     }}
     QPushButton#PrimaryButton {{
-        background-color: {accent};
+        background-color: {accent_hover};
         color: #ffffff;
-        border: 1px solid {accent};
+        border: 1px solid {accent_hover};
         font-weight: 700;
     }}
     QPushButton#PrimaryButton:hover {{
-        background-color: {accent_hover};
-        border-color: {accent_hover};
+        background-color: #115e59;
+        border-color: #115e59;
         color: #ffffff;
     }}
     QPushButton#SecondaryAccentButton {{
@@ -238,13 +259,13 @@ def generate_stylesheet(settings: SettingsManager | None = None) -> str:
         border-color: {danger};
     }}
 
-    QPushButton#NavButton {{
+    QPushButton#NavButton, QPushButton#LogoutButton {{
         background: transparent;
         color: {muted};
-        border: none;
+        border: 1px solid transparent;
         border-radius: 8px;
         text-align: left;
-        padding: 10px 14px;
+        padding: 5px 10px;
         font-weight: 600;
         font-size: 13px;
     }}
@@ -253,20 +274,36 @@ def generate_stylesheet(settings: SettingsManager | None = None) -> str:
         color: {accent_hover};
     }}
     QPushButton#NavButton:checked {{
-        background: {accent};
-        color: #ffffff;
+        background: #e0f2ef;
+        color: {accent_hover};
         font-weight: 700;
+    }}
+    QPushButton#NavButton[compact="true"], QPushButton#LogoutButton[compact="true"] {{
+        text-align: center;
+        padding: 5px 0;
+    }}
+    QPushButton#LogoutButton:hover {{ background: #fef2f2; color: {danger}; }}
+    QPushButton#SidebarToggle {{ padding: 4px; border-color: transparent; }}
+    QPushButton#SidebarToggle:hover {{ border-color: {border}; }}
+    QPushButton:focus, QToolButton:focus {{ border: 1px solid {accent}; }}
+    QPushButton#NavButton:focus, QPushButton#LogoutButton:focus, QPushButton#SidebarToggle:focus {{
+        border-color: {accent_hover};
+    }}
+    QPushButton#PrimaryButton:focus {{ border-color: #0f172a; }}
+    QPushButton#PrimaryButton:disabled, QPushButton#SecondaryAccentButton:disabled {{
+        color: #64748b;
+        background-color: #f1f5f9;
+        border-color: {border};
     }}
 
     QLineEdit, QTextEdit, QPlainTextEdit, QSpinBox, QDoubleSpinBox, QComboBox, QDateEdit {{
         background-color: {field_bg};
         border: 1px solid {field_border};
         border-radius: 7px;
-        padding: 6px 10px;
+        padding: 5px 8px;
         font-family: "{font_family}", "Segoe UI", sans-serif;
         font-size: {font_size}px;
         color: {text};
-        min-height: 20px;
         selection-background-color: {accent};
         selection-color: #ffffff;
     }}
@@ -280,14 +317,35 @@ def generate_stylesheet(settings: SettingsManager | None = None) -> str:
         background-color: #ffffff;
     }}
     QComboBox, QSpinBox, QDoubleSpinBox, QDateEdit {{
-        padding-right: 24px;
+        padding-right: 21px;
     }}
-    QComboBox::drop-down {{
+    QComboBox::drop-down, QDateEdit::drop-down {{
         subcontrol-origin: padding;
         subcontrol-position: center right;
-        width: 24px;
+        width: 21px;
         border: none;
         background: transparent;
+    }}
+    QComboBox::down-arrow, QDateEdit::down-arrow {{
+        image: url("{chevron_down}"); width: 14px; height: 14px;
+    }}
+    QSpinBox::up-button, QDoubleSpinBox::up-button {{
+        subcontrol-origin: padding;
+        subcontrol-position: top right;
+        width: 20px;
+        border: none;
+    }}
+    QSpinBox::down-button, QDoubleSpinBox::down-button {{
+        subcontrol-origin: padding;
+        subcontrol-position: bottom right;
+        width: 20px;
+        border: none;
+    }}
+    QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {{
+        image: url("{chevron_up}"); width: 12px; height: 12px;
+    }}
+    QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {{
+        image: url("{chevron_down}"); width: 12px; height: 12px;
     }}
     QComboBox QAbstractItemView, QListView, QTreeView {{
         background-color: {panel};
@@ -390,6 +448,7 @@ def generate_stylesheet(settings: SettingsManager | None = None) -> str:
     QCheckBox::indicator:checked {{
         background: {accent};
         border-color: {accent};
+        image: url("{check}");
     }}
     """
 

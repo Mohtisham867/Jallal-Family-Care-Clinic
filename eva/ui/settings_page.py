@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
 from eva import __original_author__, __version__
 from eva.core.config import APP_NAME, LOGO_DIR
 from eva.core.settings import SettingsManager
+from eva.core.styles import clinic_mark_pixmap
 from eva.core.utils import hash_password, log_error, verify_password
 
 
@@ -54,8 +55,8 @@ class SettingsPage(QWidget):
 
         content = QWidget()
         layout = QVBoxLayout(content)
-        layout.setContentsMargins(24, 20, 24, 24)
-        layout.setSpacing(16)
+        layout.setContentsMargins(18, 14, 18, 14)
+        layout.setSpacing(10)
 
         title = QLabel("Settings")
         title.setObjectName("PageTitle")
@@ -91,7 +92,7 @@ class SettingsPage(QWidget):
         lr = QHBoxLayout(logo_row)
         lr.setContentsMargins(0, 0, 0, 0)
         lr.setSpacing(10)
-        self.logo_preview = QLabel("No Logo")
+        self.logo_preview = QLabel("Default")
         self.logo_preview.setFixedSize(64, 64)
         self.logo_preview.setAlignment(Qt.AlignCenter)
         self.logo_preview.setStyleSheet(
@@ -99,9 +100,9 @@ class SettingsPage(QWidget):
         )
         self._refresh_logo_preview()
 
-        upload_logo_btn = QPushButton("Upload Logo...")
+        upload_logo_btn = QPushButton("Choose Logo…")
         upload_logo_btn.clicked.connect(self._upload_logo)
-        clear_logo_btn = QPushButton("Remove Logo")
+        clear_logo_btn = QPushButton("Use Default")
         clear_logo_btn.clicked.connect(self._clear_logo)
         lr.addWidget(self.logo_preview)
         lr.addWidget(upload_logo_btn)
@@ -218,8 +219,7 @@ class SettingsPage(QWidget):
                     pix.scaled(58, 58, Qt.KeepAspectRatio, Qt.SmoothTransformation)
                 )
                 return
-        self.logo_preview.setPixmap(QPixmap())
-        self.logo_preview.setText("No Logo")
+        self.logo_preview.setPixmap(clinic_mark_pixmap("", 48, self.devicePixelRatioF()))
 
     def _upload_logo(self) -> None:
         path, _ = QFileDialog.getOpenFileName(
@@ -228,8 +228,12 @@ class SettingsPage(QWidget):
         if not path:
             return
         try:
+            if QPixmap(path).isNull():
+                QMessageBox.warning(self, "Logo Error", "Choose a valid image file.")
+                return
             dest = LOGO_DIR / ("clinic_logo" + os.path.splitext(path)[1].lower())
-            shutil.copy2(path, dest)
+            if os.path.abspath(path) != str(dest):
+                shutil.copy2(path, dest)
             self._logo_path = str(dest)
             self._refresh_logo_preview()
         except Exception as e:
