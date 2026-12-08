@@ -1,0 +1,75 @@
+name: Windows test installer
+on:
+  push:
+    branches: [build/windows-installer]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt pyinstaller
+      - name: Run clinic tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python tests/test_clinic_system.py
+      - name: Package application
+        run: python -m PyInstaller --noconfirm --clean --windowed --onedir --name JallalFamilyCareClinic run_eva.py
+      - name: Create installer
+        shell: pwsh
+        run: |
+          @'
+          [Setup]
+          AppId={{6EE87365-5088-43D1-9FB3-5324FD42A288}
+          AppName=Jallal Family Care Clinic
+          AppVersion=0.1.0
+          AppPublisher=Jallal Family Care Clinic
+          DefaultDirName={localappdata}\Programs\JallalFamilyCareClinic
+          DefaultGroupName=Jallal Family Care Clinic
+          PrivilegesRequired=lowest
+          ArchitecturesAllowed=x64compatible
+          ArchitecturesInstallIn64BitMode=x64compatible
+          OutputDir=installer
+          OutputBaseFilename=Jallal-Family-Care-Clinic-Setup
+          Compression=lzma2
+          SolidCompression=yes
+          WizardStyle=modern
+          UninstallDisplayIcon={app}\JallalFamilyCareClinic.exe
+          [Files]
+          Source: "dist\JallalFamilyCareClinic\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+          [Icons]
+          Name: "{group}\Jallal Family Care Clinic"; Filename: "{app}\JallalFamilyCareClinic.exe"
+          Name: "{autodesktop}\Jallal Family Care Clinic"; Filename: "{app}\JallalFamilyCareClinic.exe"
+          [Run]
+          Filename: "{app}\JallalFamilyCareClinic.exe"; Description: "Open Jallal Family Care Clinic"; Flags: nowait postinstall skipifsilent
+          '@ | Set-Content -Encoding utf8 clinic.iss
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" clinic.iss
+          if ($LASTEXITCODE -ne 0) { throw "Installer compilation failed" }
+      - name: Verify installation and app startup
+        shell: pwsh
+        run: |
+          $installDir = Join-Path $env:RUNNER_TEMP "clinic-installed"
+          $setup = Start-Process -FilePath "installer\Jallal-Family-Care-Clinic-Setup.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DIR=$installDir" -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "Installation failed" }
+          $env:APPDATA = Join-Path $env:RUNNER_TEMP "clinic-smoke-data"
+          $env:QT_QPA_PLATFORM = "offscreen"
+          $exe = Join-Path $installDir "JallalFamilyCareClinic.exe"
+          $app = Start-Process -FilePath $exe -PassThru
+          Start-Sleep -Seconds 10
+          if ($app.HasExited) { throw "Installed application exited unexpectedly: $($app.ExitCode)" }
+          if (!(Test-Path "$env:APPDATA\JallalFamilyCareClinic\clinic.db")) { throw "Application database was not initialized" }
+          Stop-Process -Id $app.Id -Force
+          Get-FileHash "installer\Jallal-Family-Care-Clinic-Setup.exe" -Algorithm SHA256 | Format-List
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Jallal-Family-Care-Clinic-Windows-Setup
+          path: installer/Jallal-Family-Care-Clinic-Setup.exe
+          if-no-files-found: error
+          retention-days: 30
